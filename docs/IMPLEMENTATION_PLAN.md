@@ -12,13 +12,15 @@
 - [ ] Add tested RLS policies before exposing financial data
 
 ## Milestone 1 — Supabase persistence and authentication
-- Supabase browser/server clients using current `@supabase/ssr` guidance
-- Sign-in/sign-up and profile creation
-- Merchant onboarding and ownership model
-- Protected merchant routes
-- RLS policies tested for cross-tenant isolation
-- Replace browser-local demo store with database persistence
-- Add server-side validation and audit events
+
+### Phase 1A — Auth and merchant workspace foundation
+- [x] Supabase browser/server clients using current `@supabase/ssr` guidance
+- [x] Email/password sign-in/sign-up, sign-out, confirmation callback and protected `/workspace`
+- [x] Self-service profile creation with immutable account role
+- [x] Merchant onboarding and ownership model (server-derived owner, RLS enforced)
+- [x] RLS policies tested for cross-user isolation with real-PostgreSQL PGlite tests (also verify in a disposable Supabase project)
+- [ ] Replace browser-local demo store with database persistence
+- [ ] Add durable audit events and full server-side workflow validation
 
 ## Milestone 2 — Harden payment request and evidence workflow
 - Persist customer submissions

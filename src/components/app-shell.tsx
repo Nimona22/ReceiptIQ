@@ -49,6 +49,9 @@ export function AppShell({ children, active, title, description, action }: AppSh
         </nav>
 
         <div className="sidebar-bottom">
+          <Link href="/workspace" className="sidebar-workspace-link">
+            Account &amp; workspace <span>→</span>
+          </Link>
           <div className="demo-indicator"><span /> Demo workspace</div>
           <div className="profile-chip">
             <span className="profile-avatar">AM</span>
