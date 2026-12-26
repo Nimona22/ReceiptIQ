@@ -2,12 +2,18 @@
 
 export type RequestStatus =
   | "created"
+  | "submitted"
   | "pending_review"
+  | "verified"
   | "manually_confirmed"
-  | "rejected";
+  | "rejected"
+  | "expired"
+  | "cancelled";
 
 export type SubmissionStatus =
+  | "submitted"
   | "pending_review"
+  | "verified"
   | "manually_confirmed"
   | "rejected";
 
