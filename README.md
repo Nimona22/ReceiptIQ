@@ -2,59 +2,66 @@
 
 **Verify. Organize. Understand.**
 
-ReceiptIQ is a receipt and transaction management platform for individuals and small businesses. The initial MVP focuses on campus merchants: recording payment requests, reviewing payment evidence, organizing receipts, and maintaining trustworthy transaction records.
+ReceiptIQ is a receipt and transaction management platform for individuals and small businesses. The first working prototype targets campus merchants: create payment requests, accept customer-submitted transaction references, review submissions, and keep a simple transaction record.
 
-> **Trust boundary:** a screenshot or uploaded receipt is not proof that money arrived. A transaction may be marked **Verified** only after confirmation from an authorized payment-provider source. Until a provider integration exists, user-submitted references and evidence remain **Pending review** or **Manually recorded**.
+> **Trust boundary:** a screenshot or uploaded receipt is not proof that money arrived. A payment may be labelled **Verified** only after confirmation from an authorized payment-provider source. The current browser demo supports **Pending review** and **Manually confirmed** states only; it is not connected to a bank.
 
-## Product scope
+## What's implemented
 
-The MVP is built around four connected capabilities:
+- Merchant dashboard with sample payment activity.
+- Create ETB payment requests with expiry.
+- Customer-facing payment request page.
+- Submit provider name, transaction reference and amount.
+- Detect duplicate references within the local demo data.
+- Merchant review queue with manual confirm/reject and rejection reason.
+- Record demo income after manual confirmation.
+- Store demo activity in browser localStorage.
 
-1. **Payment records and verification** — create merchant payment requests, record submitted payment references, and support provider-backed verification when an authorized integration is available.
-2. **Receipt management** — upload, store, and organize receipts; extract text with local/browser OCR where practical; allow human correction.
-3. **Transaction management** — maintain income and expense records, searchable history, and clear provenance/status.
-4. **Financial summaries** — deterministic totals, category summaries, and basic reports from database records.
+See [docs/DEMO_MODE.md](docs/DEMO_MODE.md) for the demo workflow and limitations.
 
-AI is optional assistance for receipt interpretation, categorization, and explanations. AI is never the source of truth for payment status or financial calculations.
+## Current demo limitations
 
-## MVP users
+- Data is local to one browser profile and is not shared between devices or users.
+- No Supabase persistence or authentication is wired into the UI yet.
+- No bank/payment-provider integration is connected.
+- No automatic payment verification is performed.
+- Do not enter real customer or banking information.
 
-- **Merchant:** creates payment requests, reviews submitted evidence, manages receipts, and views business transactions.
-- **Student/customer:** pays using their existing banking app and may submit a transaction reference or receipt evidence.
-- **Administrator:** manages platform configuration and handles disputes/support.
+The demo is intended to validate the merchant workflow and support a university presentation, not to process real payments.
 
-## Technology baseline
+## Product and engineering docs
 
-- Next.js + TypeScript for the web application.
-- Supabase PostgreSQL, Auth, and Storage for managed backend services.
-- Vercel for deployment and server-side functions.
-- Browser/local OCR (evaluate Tesseract.js against real, consented sample receipts).
-- Optional OpenAI-compatible AI gateway or local Ollama for non-critical assistance.
+Read [AGENTS.md](AGENTS.md) and these documents before implementing changes:
 
-See [docs/PRODUCT.md](docs/PRODUCT.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [AGENTS.md](AGENTS.md) before implementation.
+- [Product requirements](docs/PRODUCT.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Data model](docs/DATA_MODEL.md)
+- [API contract](docs/API_CONTRACT.md)
+- [Security baseline](docs/SECURITY.md)
+- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+- [Open questions](docs/OPEN_QUESTIONS.md)
+- [Demo script](docs/DEMO_SCRIPT.md)
 
-## Current status
+## Run locally
 
-This repository contains the product and engineering baseline for the MVP. It does **not** yet claim a live bank integration. Provider access, API permissions, webhook authenticity, and settlement semantics must be validated before enabling automatic verification.
+Requirements: Node.js 22 LTS and npm.
 
-## Local setup
+1. Clone the repository.
+2. Install dependencies: `npm install`.
+3. Start the development server: `npm run dev`.
+4. Open `http://localhost:3000`.
 
-1. Install Node.js (LTS) and npm.
-2. Copy `.env.example` to `.env.local` and fill in Supabase values.
-3. Install dependencies with `npm install`.
-4. Run `npm run dev`.
-
-The application scaffold and implementation are the next development step. Environment variables and provider credentials must never be committed.
+The browser demo works without Supabase or AI API credentials. Supabase variables are for the next persistence/auth milestone.
 
 ## Security principles
 
 - Never store bank passwords, PINs, OTPs, or card credentials.
 - Never trust screenshots as independent payment confirmation.
-- Keep API secrets server-side.
-- Enforce tenant isolation with Supabase Row Level Security.
+- Keep service-role, AI, and provider keys server-side.
+- Enforce tenant isolation with Supabase Row Level Security before exposing financial data.
 - Record who performed manual reviews and keep an audit trail.
-- Do not send real personal/financial documents to free AI endpoints unless their privacy terms and data handling have been reviewed.
+- Do not send real customer receipts to third-party free AI endpoints until privacy and retention terms have been reviewed.
 
 ## License
 
-License not yet selected. Do not assume this project is open source for reuse until a license file is added.
+No license has been selected yet. Do not assume this repository is open source for reuse until a license file is added.
