@@ -49,7 +49,7 @@ export default function DashboardPage() {
             <div><h2>Needs your attention</h2><p>Review submitted payment references.</p></div>
             <Link href="/review" className="text-link">Review queue <span>→</span></Link>
           </div>
-          {pending.length ? (
+          {!hydrated ? <div className="loading-line">Loading demo records…</div> : pending.length ? (
             <div className="table-wrap">
               <table className="data-table">
                 <thead><tr><th>Customer</th><th>Payment request</th><th>Amount</th><th>Status</th><th /></tr></thead>
@@ -84,7 +84,7 @@ export default function DashboardPage() {
           <div><h2>Recent payment requests</h2><p>Latest activity from this demo workspace.</p></div>
           <Link href="/requests" className="text-link">View all <span>→</span></Link>
         </div>
-        <div className="request-list">
+        {!hydrated ? <div className="loading-line">Loading demo records…</div> : <div className="request-list">
           {requests.slice(0, 4).map((request) => (
             <div className="request-row" key={request.id}>
               <span className="request-symbol">ETB</span>
@@ -93,7 +93,7 @@ export default function DashboardPage() {
               <StatusBadge status={request.status} />
             </div>
           ))}
-        </div>
+        </div>}
       </section>
       <div className="demo-tools">
         <span>Using sample records stored in this browser.</span>
