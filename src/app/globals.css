@@ -124,8 +124,9 @@ button:disabled { cursor: not-allowed; opacity: .52; }
 .status-badge { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border-radius: 99px; font-size: 9px; font-weight: 700; white-space: nowrap; }
 .status-badge::before { width: 5px; height: 5px; border-radius: 50%; background: currentColor; content: ""; }
 .status-pending_review { color: #9b6519; background: #fff4df; }
-.status-created { color: #536c95; background: #edf3fd; }
-.status-manually_confirmed { color: #17724f; background: #e7f5ee; }
+.status-created, .status-submitted { color: #536c95; background: #edf3fd; }
+.status-verified, .status-manually_confirmed { color: #17724f; background: #e7f5ee; }
+.status-expired, .status-cancelled { color: #677487; background: #eef1f5; }
 .status-rejected { color: #a64242; background: #fff0ef; }
 .quick-panel { padding-bottom: 8px; }
 .quick-action { display: flex; align-items: center; gap: 11px; margin: 0 12px; padding: 12px 8px; border-top: 1px solid #f0f2f6; }
