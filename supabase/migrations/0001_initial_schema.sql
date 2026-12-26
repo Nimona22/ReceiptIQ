@@ -113,13 +113,25 @@ alter table public.receipts enable row level security;
 alter table public.transactions enable row level security;
 alter table public.audit_events enable row level security;
 
--- Initial self-profile policy. Additional policies must be added with tested
--- merchant membership and public payment-request access functions.
+-- Profile access is intentionally narrow.
 create policy "Users can read own profile" on public.profiles
-for select to authenticated using (id = auth.uid());
+for select to authenticated using (id = (select auth.uid()));
 
 create policy "Users can update own profile" on public.profiles
-for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+for update to authenticated
+using (id = (select auth.uid()))
+with check (id = (select auth.uid()));
 
--- No broad policies are created for financial tables. Access must be added
--- only alongside the corresponding authorization checks and integration tests.
+-- Profile authorization: users may create their own default-customer profile and
+-- edit only display_name. They cannot assign or promote their own role.
+create policy "Users can create own profile" on public.profiles
+for insert to authenticated
+with check (id = (select auth.uid()));
+
+revoke insert, update on table public.profiles from authenticated;
+grant insert (id, display_name) on table public.profiles to authenticated;
+grant update (display_name) on table public.profiles to authenticated;
+
+-- Financial tables intentionally have no client grants/policies yet. Add them
+-- only with the matching merchant/customer ownership model and RLS tests.
+
