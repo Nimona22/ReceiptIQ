@@ -1,60 +1,34 @@
 "use client";
 
-export type RequestStatus =
-  | "created"
-  | "submitted"
-  | "pending_review"
-  | "verified"
-  | "manually_confirmed"
-  | "rejected"
-  | "expired"
-  | "cancelled";
+import {
+  type DemoStore,
+  formatETBMinor,
+  makeId,
+} from "@/lib/demo-domain";
 
-export type SubmissionStatus =
-  | "submitted"
-  | "pending_review"
-  | "verified"
-  | "manually_confirmed"
-  | "rejected";
-
-export type PaymentSubmission = {
-  id: string;
-  customerName: string;
-  provider: string;
-  transactionReference: string;
-  amountMinor: number;
-  status: SubmissionStatus;
-  createdAt: string;
-  reviewReason?: string;
-};
-
-export type PaymentRequest = {
-  id: string;
-  publicCode: string;
-  description: string;
-  amountMinor: number;
-  currency: "ETB";
-  status: RequestStatus;
-  createdAt: string;
-  expiresAt: string | null;
-  submissions: PaymentSubmission[];
-};
-
-export type DemoTransaction = {
-  id: string;
-  paymentRequestId: string;
-  description: string;
-  amountMinor: number;
-  currency: "ETB";
-  type: "income";
-  source: "manual_review";
-  occurredAt: string;
-};
-
-export type DemoStore = {
-  requests: PaymentRequest[];
-  transactions: DemoTransaction[];
-};
+export {
+  type DemoStore,
+  type DemoTransaction,
+  type PaymentRequest,
+  type PaymentSubmission,
+  type RequestStatus,
+  type SubmissionStatus,
+  type TransactionSource,
+  MAX_AMOUNT_BIRR,
+  birrToMinor,
+  calculateRecordedIncomeMinor,
+  countAwaitingReview,
+  countOpenRequests,
+  createPaymentRequest,
+  getEffectiveRequestStatus,
+  hasActiveSubmission,
+  isRequestClosed,
+  isRequestExpired,
+  makeId,
+  parseDemoStore,
+  reviewPaymentSubmission,
+  submitPaymentReference,
+} from "@/lib/demo-domain";
 
 export const DEMO_STORAGE_KEY = "receiptiq-demo-v1";
 
@@ -102,6 +76,7 @@ export const seedDemoStore: DemoStore = {
           amountMinor: 32000,
           status: "manually_confirmed",
           createdAt: hoursAgo(4.5),
+          reviewedAt: hoursAgo(4.4),
           reviewReason: "Manually checked against the merchant's bank app.",
         },
       ],
@@ -126,20 +101,13 @@ export const seedDemoStore: DemoStore = {
       amountMinor: 32000,
       currency: "ETB",
       type: "income",
-      source: "manual_review",
+      source: "manual",
       occurredAt: hoursAgo(4.5),
     },
   ],
 };
 
-export function formatETB(amountMinor: number): string {
-  return new Intl.NumberFormat("en-ET", {
-    style: "currency",
-    currency: "ETB",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amountMinor / 100);
-}
+export const formatETB = formatETBMinor;
 
 export function formatDate(value: string): string {
   return new Intl.DateTimeFormat("en-ET", {
@@ -148,6 +116,4 @@ export function formatDate(value: string): string {
   }).format(new Date(value));
 }
 
-export function makeId(prefix: string): string {
-  return `${prefix}-${Math.random().toString(36).slice(2, 8)}-${Date.now().toString(36)}`;
-}
+export { makeId as createId };

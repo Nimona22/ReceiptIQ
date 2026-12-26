@@ -3,35 +3,109 @@
 import { useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { StatusBadge } from "@/components/status-badge";
-import { formatDate, formatETB } from "@/lib/demo-store";
+import {
+  formatDate,
+  formatETB,
+  getEffectiveRequestStatus,
+} from "@/lib/demo-store";
 import { useDemoStore } from "@/lib/use-demo-store";
+
+type FeedbackBanner = {
+  tone: "success" | "error";
+  text: string;
+};
 
 export default function ReviewPage() {
   const { store, hydrated, reviewSubmission } = useDemoStore();
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [messages, setMessages] = useState<Record<string, string>>({});
-  const pending = store.requests.flatMap((request) =>
-    request.submissions
-      .filter((submission) => submission.status === "pending_review")
-      .map((submission) => ({ request, submission })),
-  );
+  const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
+
+  const pending = store.requests.flatMap((request) => {
+    const effectiveStatus = getEffectiveRequestStatus(request);
+    if (
+      effectiveStatus === "manually_confirmed" ||
+      effectiveStatus === "verified" ||
+      effectiveStatus === "rejected" ||
+      effectiveStatus === "cancelled"
+    ) {
+      return [];
+    }
+    return request.submissions
+      .filter((submission) => submission.status === "pending_review" || submission.status === "submitted")
+      .map((submission) => ({ request, submission }));
+  });
+
+  const reviewed = store.requests
+    .flatMap((request) =>
+      request.submissions
+        .filter(
+          (submission) =>
+            submission.status === "manually_confirmed" ||
+            submission.status === "verified" ||
+            submission.status === "rejected",
+        )
+        .map((submission) => ({ request, submission })),
+    )
+    .sort((a, b) => {
+      const aTime = new Date(a.submission.reviewedAt ?? a.submission.createdAt).getTime();
+      const bTime = new Date(b.submission.reviewedAt ?? b.submission.createdAt).getTime();
+      return bTime - aTime;
+    });
 
   function confirm(id: string) {
     const result = reviewSubmission(id, "manually_confirmed");
-    setMessages((current) => ({ ...current, [id]: result.ok ? "Marked as manually confirmed. This is not bank verification." : result.message }));
+    if (result.ok) {
+      setFeedback({
+        tone: "success",
+        text: "Marked as manually confirmed. This records your manual review — it is not bank verification.",
+      });
+      setMessages((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+    } else {
+      setFeedback({ tone: "error", text: result.message });
+      setMessages((current) => ({ ...current, [id]: result.message }));
+    }
   }
 
   function reject(id: string) {
     const result = reviewSubmission(id, "rejected", reasons[id]);
-    setMessages((current) => ({ ...current, [id]: result.ok ? "Submission rejected." : result.message }));
+    if (result.ok) {
+      setFeedback({ tone: "success", text: "Submission rejected and recorded in review history." });
+      setMessages((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+    } else {
+      setFeedback({ tone: "error", text: result.message });
+      setMessages((current) => ({ ...current, [id]: result.message }));
+    }
   }
 
   return (
     <AppShell active="review" title="Review queue" description="Review submitted payment references before recording income.">
       <section className="review-intro">
-        <div><span className="review-count">{pending.length}</span><div><strong>Submissions waiting</strong><small>Check the transaction in your banking app before making a decision.</small></div></div>
+        <div>
+          <span className="review-count">{hydrated ? pending.length : "—"}</span>
+          <div>
+            <strong>Submissions waiting</strong>
+            <small>Check the transaction in your banking app before making a decision.</small>
+          </div>
+        </div>
         <span className="status-badge status-pending_review">Merchant review required</span>
       </section>
+
+      {feedback ? (
+        <div className={`feedback-banner ${feedback.tone}`} role="status">
+          <span>{feedback.text}</span>
+          <button type="button" className="text-button" onClick={() => setFeedback(null)}>Dismiss</button>
+        </div>
+      ) : null}
+
       {!hydrated ? <div className="panel loading-line">Loading demo records…</div> : pending.length ? (
         <div className="review-grid">
           {pending.map(({ request, submission }) => {
@@ -52,7 +126,7 @@ export default function ReviewPage() {
                 </div>
                 <label className="field-label" htmlFor={`reason-${submission.id}`}>Rejection reason (required only to reject)</label>
                 <input id={`reason-${submission.id}`} className="text-input" value={reasons[submission.id] || ""} onChange={(event) => setReasons((current) => ({ ...current, [submission.id]: event.target.value }))} placeholder="e.g. No matching credit received" />
-                {messages[submission.id] ? <p className="inline-message" role="status">{messages[submission.id]}</p> : null}
+                {messages[submission.id] ? <p className="form-error" role="alert">{messages[submission.id]}</p> : null}
                 <div className="review-actions">
                   <button className="button button-danger" onClick={() => reject(submission.id)}>Reject</button>
                   <button className="button button-primary" disabled={!amountMatches} onClick={() => confirm(submission.id)}>Manually confirm</button>
@@ -65,6 +139,49 @@ export default function ReviewPage() {
       ) : (
         <div className="panel empty-state large-empty"><span>✓</span><strong>No pending submissions</strong><p>New customer submissions will appear here.</p></div>
       )}
+
+      {hydrated && reviewed.length ? (
+        <section className="panel reviewed-panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Reviewed submissions</h2>
+              <p>{reviewed.length} reviewed record(s). Manual confirmation is distinct from provider verification.</p>
+            </div>
+          </div>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Request</th>
+                  <th>Customer / Provider</th>
+                  <th>Reference</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                  <th>Review note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reviewed.map(({ request, submission }) => (
+                  <tr key={submission.id}>
+                    <td>
+                      <strong>{request.description}</strong>
+                      <small>{formatDate(submission.reviewedAt ?? submission.createdAt)}</small>
+                    </td>
+                    <td>
+                      <strong>{submission.customerName}</strong>
+                      <small>{submission.provider}</small>
+                    </td>
+                    <td className="reference-value">{submission.transactionReference}</td>
+                    <td className="money">{formatETB(submission.amountMinor)}</td>
+                    <td><StatusBadge status={submission.status} /></td>
+                    <td className="review-reason-cell">{submission.reviewReason || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
     </AppShell>
   );
 }

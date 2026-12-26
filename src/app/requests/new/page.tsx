@@ -22,19 +22,22 @@ export default function NewRequestPage() {
     if (!Number.isFinite(amountNumber) || amountNumber <= 0 || amountNumber > 10000000) {
       return setError("Enter a valid amount greater than 0 ETB.");
     }
-    const request = createRequest({
+    const result = createRequest({
       description,
       amountBirr: amountNumber,
       expiresInHours: expiry === "never" ? null : Number(expiry),
     });
-    router.push(`/requests?created=${request.publicCode}`);
+    if (!result.ok) {
+      return setError(result.message);
+    }
+    router.push(`/requests?created=${encodeURIComponent(result.request.publicCode)}`);
   }
 
   return (
     <AppShell active="requests" title="Create payment request" description="Set the amount and share a link with your customer.">
       <div className="form-layout">
         <form className="panel form-panel" onSubmit={handleSubmit}>
-          <div className="form-section-title"><span className="step-number">1</span><div><h2>Request details</h2><p>Tell the customer what they're paying for.</p></div></div>
+          <div className="form-section-title"><span className="step-number">1</span><div><h2>Request details</h2><p>Tell the customer what they&apos;re paying for.</p></div></div>
           <label className="field-label" htmlFor="description">Description</label>
           <input id="description" className="text-input" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="e.g. Lunch order · Table 04" maxLength={100} required />
           <label className="field-label" htmlFor="amount">Amount (ETB)</label>

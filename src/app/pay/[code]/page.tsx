@@ -4,7 +4,12 @@ import Link from "next/link";
 import { type FormEvent, useState } from "react";
 import { useParams } from "next/navigation";
 import { StatusBadge } from "@/components/status-badge";
-import { formatETB } from "@/lib/demo-store";
+import {
+  MAX_AMOUNT_BIRR,
+  formatETB,
+  getEffectiveRequestStatus,
+  hasActiveSubmission,
+} from "@/lib/demo-store";
 import { useDemoStore } from "@/lib/use-demo-store";
 
 export default function CustomerPaymentPage() {
@@ -63,6 +68,56 @@ export default function CustomerPaymentPage() {
     );
   }
 
+  const effectiveStatus = getEffectiveRequestStatus(request);
+  const alreadyPending = effectiveStatus === "pending_review" || effectiveStatus === "submitted" || hasActiveSubmission(request);
+  const isClosed =
+    effectiveStatus === "expired" ||
+    effectiveStatus === "manually_confirmed" ||
+    effectiveStatus === "verified" ||
+    effectiveStatus === "rejected" ||
+    effectiveStatus === "cancelled";
+
+  if (isClosed || alreadyPending) {
+    const heading =
+      effectiveStatus === "expired"
+        ? "This request has expired"
+        : effectiveStatus === "manually_confirmed" || effectiveStatus === "verified"
+          ? "This request is already closed"
+          : effectiveStatus === "rejected"
+            ? "This request has been closed"
+            : effectiveStatus === "cancelled"
+              ? "This request was cancelled"
+              : "Submission already pending review";
+    const copy =
+      effectiveStatus === "expired"
+        ? "The expiry window for this payment request has passed. Ask the merchant for a new link before submitting a reference."
+        : effectiveStatus === "manually_confirmed"
+          ? "The merchant has already manually confirmed a payment for this request. This is a manual record, not bank verification."
+          : effectiveStatus === "verified"
+            ? "This payment request has been verified by an authorized payment provider."
+            : effectiveStatus === "rejected"
+              ? "A previous submission for this request was rejected. Contact the merchant if you need a new payment link."
+              : effectiveStatus === "cancelled"
+                ? "The merchant cancelled this payment request. No further references can be submitted."
+                : "A transaction reference has already been submitted for this request and is awaiting merchant review.";
+
+    return (
+      <main className="customer-page">
+        <div className="customer-card success-card">
+          <span className="customer-brand">Receipt<span>IQ</span></span>
+          <p className="eyebrow">PAYMENT REQUEST · CAMPUS STORE</p>
+          <h1>{heading}</h1>
+          <p>{copy}</p>
+          <div className="customer-total">
+            <small>{request.description}</small>
+            <strong>{formatETB(request.amountMinor)}</strong>
+          </div>
+          <StatusBadge status={isClosed ? effectiveStatus : "pending_review"} />
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="customer-page">
       <div className="customer-card">
@@ -82,7 +137,7 @@ export default function CustomerPaymentPage() {
           <label className="field-label" htmlFor="transaction-reference">Transaction reference</label>
           <input id="transaction-reference" className="text-input" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Enter the reference shown by your bank" maxLength={120} required />
           <label className="field-label" htmlFor="submitted-amount">Amount paid (ETB)</label>
-          <input id="submitted-amount" className="text-input" type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={String(request.amountMinor / 100)} required />
+          <input id="submitted-amount" className="text-input" type="number" min="0.01" max={MAX_AMOUNT_BIRR} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={String(request.amountMinor / 100)} required />
           {error ? <p className="form-error" role="alert">{error}</p> : null}
           <button type="submit" className="button button-primary button-full">Submit payment reference <span>→</span></button>
         </form>

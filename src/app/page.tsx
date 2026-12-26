@@ -3,20 +3,31 @@
 import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { StatusBadge } from "@/components/status-badge";
-import { formatDate, formatETB } from "@/lib/demo-store";
+import {
+  calculateRecordedIncomeMinor,
+  countAwaitingReview,
+  countOpenRequests,
+  formatDate,
+  formatETB,
+  getEffectiveRequestStatus,
+} from "@/lib/demo-store";
 import { useDemoStore } from "@/lib/use-demo-store";
 
 export default function DashboardPage() {
   const { store, hydrated, resetDemo } = useDemoStore();
   const requests = store.requests;
-  const pending = requests.flatMap((request) =>
-    request.submissions
-      .filter((submission) => submission.status === "pending_review")
-      .map((submission) => ({ request, submission })),
-  );
-  const income = store.transactions.reduce((total, transaction) => total + transaction.amountMinor, 0);
-  const awaiting = pending.length;
-  const openRequests = requests.filter((request) => request.status === "created").length;
+  const pending = requests.flatMap((request) => {
+    const status = getEffectiveRequestStatus(request);
+    if (status === "manually_confirmed" || status === "verified" || status === "rejected" || status === "cancelled") {
+      return [];
+    }
+    return request.submissions
+      .filter((submission) => submission.status === "pending_review" || submission.status === "submitted")
+      .map((submission) => ({ request, submission }));
+  });
+  const income = calculateRecordedIncomeMinor(store);
+  const awaiting = countAwaitingReview(store);
+  const openRequests = countOpenRequests(store);
 
   return (
     <AppShell
@@ -67,7 +78,7 @@ export default function DashboardPage() {
               </table>
             </div>
           ) : (
-            <div className="empty-state"><span>✓</span><strong>You're all caught up</strong><p>No submissions are waiting for review.</p></div>
+            <div className="empty-state"><span>✓</span><strong>You&apos;re all caught up</strong><p>No submissions are waiting for review.</p></div>
           )}
         </article>
 
@@ -90,7 +101,7 @@ export default function DashboardPage() {
               <span className="request-symbol">ETB</span>
               <span className="request-main"><strong>{request.description}</strong><small>Created {formatDate(request.createdAt)} · {request.submissions.length} submission(s)</small></span>
               <strong className="request-amount">{formatETB(request.amountMinor)}</strong>
-              <StatusBadge status={request.status} />
+              <StatusBadge status={getEffectiveRequestStatus(request)} />
             </div>
           ))}
         </div>}
