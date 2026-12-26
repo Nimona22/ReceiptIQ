@@ -1,31 +1,106 @@
-const features = [
-  { title: "Payment records", description: "Create payment requests and track submitted references without mistaking screenshots for settlement proof." },
-  { title: "Receipt management", description: "Keep receipt records organized, with optional OCR suggestions and human correction." },
-  { title: "Transactions", description: "Maintain searchable income and expense records with clear status and provenance." },
-  { title: "Financial summaries", description: "Calculate totals from database records. AI can explain results but never invent them." },
-];
+"use client";
 
-export default function Home() {
+import Link from "next/link";
+import { AppShell } from "@/components/app-shell";
+import { StatusBadge } from "@/components/status-badge";
+import { formatDate, formatETB } from "@/lib/demo-store";
+import { useDemoStore } from "@/lib/use-demo-store";
+
+export default function DashboardPage() {
+  const { store, hydrated, resetDemo } = useDemoStore();
+  const requests = store.requests;
+  const pending = requests.flatMap((request) =>
+    request.submissions
+      .filter((submission) => submission.status === "pending_review")
+      .map((submission) => ({ request, submission })),
+  );
+  const income = store.transactions.reduce((total, transaction) => total + transaction.amountMinor, 0);
+  const awaiting = pending.length;
+  const openRequests = requests.filter((request) => request.status === "created").length;
+
   return (
-    <main style={{ maxWidth: 960, margin: "0 auto", padding: "72px 24px" }}>
-      <p style={{ color: "#0f766e", fontWeight: 700, letterSpacing: 2 }}>RECEIPTIQ</p>
-      <h1 style={{ fontSize: "clamp(2.5rem, 7vw, 5rem)", lineHeight: 1.02, margin: "16px 0" }}>
-        Verify. Organize. Understand.
-      </h1>
-      <p style={{ maxWidth: 650, color: "#475569", fontSize: 18, lineHeight: 1.7 }}>
-        A simpler way for campus merchants and students to manage payment records and receipts.
-      </p>
-      <div style={{ display: "inline-block", marginTop: 16, padding: "9px 13px", borderRadius: 999, background: "#fef3c7", color: "#92400e", fontSize: 13 }}>
-        MVP foundation — payment-provider verification is not connected yet
-      </div>
-      <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 16, marginTop: 56 }}>
-        {features.map((feature) => (
-          <article key={feature.title} style={{ background: "white", border: "1px solid #e2e8f0", borderRadius: 16, padding: 22 }}>
-            <h2 style={{ fontSize: 19, marginTop: 0 }}>{feature.title}</h2>
-            <p style={{ color: "#64748b", lineHeight: 1.6, marginBottom: 0 }}>{feature.description}</p>
-          </article>
-        ))}
+    <AppShell
+      active="dashboard"
+      title="Overview"
+      description="A clear view of payment activity at your campus store."
+      action={<Link className="button button-primary" href="/requests/new">＋ Create payment request</Link>}
+    >
+      <section className="stats-grid">
+        <article className="stat-card">
+          <div className="stat-top"><span className="stat-icon green">↗</span><span className="stat-label">Recorded income</span></div>
+          <strong className="stat-value">{hydrated ? formatETB(income) : "—"}</strong>
+          <span className="stat-foot">Manually confirmed demo transactions</span>
+        </article>
+        <article className="stat-card">
+          <div className="stat-top"><span className="stat-icon amber">◷</span><span className="stat-label">Awaiting review</span></div>
+          <strong className="stat-value">{hydrated ? awaiting : "—"}</strong>
+          <span className="stat-foot">Customer submissions to review</span>
+        </article>
+        <article className="stat-card">
+          <div className="stat-top"><span className="stat-icon blue">▤</span><span className="stat-label">Open requests</span></div>
+          <strong className="stat-value">{hydrated ? openRequests : "—"}</strong>
+          <span className="stat-foot">Waiting for a customer payment</span>
+        </article>
       </section>
-    </main>
+
+      <section className="content-grid">
+        <article className="panel">
+          <div className="panel-heading">
+            <div><h2>Needs your attention</h2><p>Review submitted payment references.</p></div>
+            <Link href="/review" className="text-link">Review queue <span>→</span></Link>
+          </div>
+          {pending.length ? (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Customer</th><th>Payment request</th><th>Amount</th><th>Status</th><th /></tr></thead>
+                <tbody>
+                  {pending.slice(0, 4).map(({ request, submission }) => (
+                    <tr key={submission.id}>
+                      <td><strong>{submission.customerName}</strong><small>{submission.provider}</small></td>
+                      <td>{request.description}</td>
+                      <td className="money">{formatETB(submission.amountMinor)}</td>
+                      <td><StatusBadge status={submission.status} /></td>
+                      <td><Link href="/review" className="row-link">Review</Link></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="empty-state"><span>✓</span><strong>You're all caught up</strong><p>No submissions are waiting for review.</p></div>
+          )}
+        </article>
+
+        <article className="panel quick-panel">
+          <div className="panel-heading"><div><h2>Quick actions</h2><p>Common merchant tasks.</p></div></div>
+          <Link href="/requests/new" className="quick-action"><span className="quick-icon">＋</span><span><strong>Create a payment request</strong><small>Set an amount and share a payment link.</small></span><b>→</b></Link>
+          <Link href="/requests" className="quick-action"><span className="quick-icon lavender">▤</span><span><strong>Manage requests</strong><small>See open and completed requests.</small></span><b>→</b></Link>
+          <Link href="/review" className="quick-action"><span className="quick-icon amber">✓</span><span><strong>Review payments</strong><small>Check customer-submitted references.</small></span><b>→</b></Link>
+        </article>
+      </section>
+
+      <section className="panel recent-panel">
+        <div className="panel-heading">
+          <div><h2>Recent payment requests</h2><p>Latest activity from this demo workspace.</p></div>
+          <Link href="/requests" className="text-link">View all <span>→</span></Link>
+        </div>
+        <div className="request-list">
+          {requests.slice(0, 4).map((request) => (
+            <div className="request-row" key={request.id}>
+              <span className="request-symbol">ETB</span>
+              <span className="request-main"><strong>{request.description}</strong><small>Created {formatDate(request.createdAt)} · {request.submissions.length} submission(s)</small></span>
+              <strong className="request-amount">{formatETB(request.amountMinor)}</strong>
+              <StatusBadge status={request.status} />
+            </div>
+          ))}
+        </div>
+      </section>
+      <div className="demo-tools">
+        <span>Using sample records stored in this browser.</span>
+        <button type="button" className="text-button" onClick={() => {
+          if (window.confirm("Reset all local demo records to the sample data?")) resetDemo();
+        }}>Reset demo data</button>
+      </div>
+    </AppShell>
   );
 }
