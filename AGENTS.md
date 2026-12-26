@@ -8,6 +8,8 @@ Read these files before changing code:
 5. `docs/API_CONTRACT.md`
 6. `docs/SECURITY.md`
 7. `docs/DECISIONS.md`
+8. `docs/DEMO_MODE.md`
+9. `docs/IMPLEMENTATION_PLAN.md`
 
 ## Non-negotiable product rules
 - A screenshot, receipt image, OCR result, or AI response is **not** proof that a payment settled.
@@ -19,6 +21,8 @@ Read these files before changing code:
 - Never expose service-role keys, AI keys, or provider secrets to browser code.
 
 ## Engineering rules
+- Treat the current localStorage-backed interface as a demo only; it is not shared across devices and is not authenticated.
+- Preserve the distinction between `verified` (trusted provider) and `manually_confirmed` (human assertion).
 - Use TypeScript strict mode.
 - Validate all external input at server boundaries (e.g. Zod).
 - Use database constraints, transactions, and Supabase Row Level Security; do not rely on UI-only authorization.
