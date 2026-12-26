@@ -1,20 +1,26 @@
-# Demo Script (Submission)
+# Demo Script — Campus Merchant Prototype
 
-## Scenario
-A student buys an item at a campus shop. The merchant creates a payment request. The student pays through their existing mobile-banking app and submits a transaction reference. ReceiptIQ records the evidence and shows it as pending review. The merchant reviews the record and can mark it manually confirmed or rejected, with a reason.
+## Scope disclosure
+This is a browser-local prototype. It does not use authentication, Supabase persistence, or a bank/payment-provider integration. Use fictional data only. A manually confirmed record means the merchant claims to have checked the payment outside ReceiptIQ; it is not bank-verified.
+
+## Before the demo
+1. Run `npm install` and `npm run dev`.
+2. Open `http://localhost:3000` in a modern browser.
+3. The app loads sample merchant data from localStorage. Use the same browser profile for both merchant and customer tabs.
 
 ## Demonstration sequence
-1. Sign in as a demo merchant.
-2. Create a payment request with a fictional ETB amount and description.
-3. Open the customer-facing request page.
-4. Submit a clearly fictional transaction reference and optional sample evidence.
-5. Show that the submission is pending review, not verified.
-6. Sign in as merchant and review the submission.
-7. Manually confirm it; show the distinct manually-confirmed label.
-8. Open the transaction list and summary to show persisted records and deterministic totals.
-9. If OCR/AI is demonstrated, use synthetic/redacted receipts and show extracted fields as suggestions requiring confirmation.
+1. Show the Overview dashboard and explain the three numbers: recorded income, submissions awaiting review, and open requests.
+2. Open **Payment requests** and create a new request with a fictional description and ETB amount.
+3. Copy the share link. Open it in a new tab in the same browser profile.
+4. On the customer page, enter a fictional customer name, provider, reference and matching amount. Do not use an actual bank reference.
+5. Submit the reference. Explain that the record is pending merchant review, not verified.
+6. Return to the merchant tab and open **Review queue**.
+7. Review the amount and reference. For the demo, manually confirm only after explaining that a real merchant would check their banking app independently.
+8. Return to Overview and show the recorded income total update.
+9. Optionally reject another submission with a reason to demonstrate the alternative state.
+10. Use **Reset demo data** on Overview to restore the sample scenario.
 
 ## Honest demo language
-Say: "This prototype records payment evidence and supports merchant review. Automatic bank verification requires an authorized provider integration and is not connected in this demo."
+Say: "This prototype demonstrates payment-request creation, reference submission, merchant review and financial record-keeping. It stores data in this browser only. Automatic bank verification requires an authorized provider integration and is not connected in this prototype."
 
-Do not say that ReceiptIQ independently confirms a bank transfer based on a screenshot.
+Do not say that ReceiptIQ independently confirms a bank transfer based on a screenshot or transaction reference.
