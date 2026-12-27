@@ -18,7 +18,8 @@
 - [x] Email/password sign-in/sign-up, sign-out, confirmation callback and protected `/workspace`
 - [x] Self-service profile creation with immutable account role
 - [x] Merchant onboarding and ownership model (server-derived owner, RLS enforced)
-- [x] RLS policies tested for cross-user isolation with real-PostgreSQL PGlite tests (also verify in a disposable Supabase project)
+- [x] RLS policies tested for cross-user isolation with real-PostgreSQL PGlite tests
+- [ ] Apply both migrations to a disposable Supabase project and smoke-test Auth, SSR cookies, PostgREST column grants, and managed RLS
 - [ ] Replace browser-local demo store with database persistence
 - [ ] Add durable audit events and full server-side workflow validation
 
