@@ -182,6 +182,10 @@
 .auth-form {
   gap: var(--space-roomy);
 }
+.auth-entry-actions {
+  display: grid;
+  gap: var(--space-compact);
+}
 .auth-submit {
   margin-top: var(--space-xs);
 }

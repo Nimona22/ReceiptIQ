@@ -4,7 +4,6 @@ import {
   ArrowRightIcon,
   BuildingIcon,
   CircleAlertIcon,
-  LockIcon,
   UserIcon,
 } from "@/components/icons";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
@@ -15,20 +14,10 @@ export function MerchantAccessGate({ context }: { context: MerchantGateContext }
     const signInHref = `/sign-in?next=${encodeURIComponent(context.nextPath)}`;
     return (
       <AuthLayout
-        title="Sign in to manage payments"
-        description="Your merchant workspace requires an authenticated account."
+        title="Manage your payments"
+        description="Sign in to create payment requests, review submitted references and view recorded transactions."
       >
-        <div className="empty-state">
-          <span className="empty-state-icon" aria-hidden="true">
-            <LockIcon size={22} />
-          </span>
-          <strong>Authentication required</strong>
-          <p>
-            Sign in to create payment requests, review submitted references, and view recorded
-            transactions.
-          </p>
-        </div>
-        <div className="form-actions" style={{ justifyContent: "center", marginTop: "1rem" }}>
+        <div className="auth-entry-actions">
           <Link className="button button-primary" href={signInHref}>
             Sign in
             <ArrowRightIcon size={16} />
@@ -49,7 +38,7 @@ export function MerchantAccessGate({ context }: { context: MerchantGateContext }
             <span className="empty-state-icon" aria-hidden="true">
               <CircleAlertIcon size={22} />
             </span>
-            <strong>We couldn&apos;t load your merchant workspace</strong>
+            <h1>We couldn&apos;t load your merchant workspace</h1>
             <p>{context.message}</p>
             <Link className="button button-secondary" href="/workspace">
               Open account &amp; workspace
@@ -68,9 +57,9 @@ export function MerchantAccessGate({ context }: { context: MerchantGateContext }
           <span className="empty-state-icon" aria-hidden="true">
             {needsProfile ? <UserIcon size={22} /> : <BuildingIcon size={22} />}
           </span>
-          <strong>
+          <h1>
             {needsProfile ? "Create your profile first" : "Set up your merchant workspace"}
-          </strong>
+          </h1>
           <p>
             {needsProfile
               ? "Complete your account profile and merchant workspace before creating payment requests or reviewing submissions."

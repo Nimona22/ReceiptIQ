@@ -678,7 +678,8 @@
   gap: var(--space-roomy);
   align-self: stretch;
 }
-.review-card:target {
+.review-card:target,
+.review-card:focus {
   border-color: var(--forest);
 }
 .review-card-top {
@@ -875,6 +876,9 @@
   }
   .created-banner-actions .button {
     flex: 1 1 160px;
+  }
+  .form-panel .form-actions .button-secondary {
+    flex: 0 1 auto;
   }
   .form-panel,
   .side-help {

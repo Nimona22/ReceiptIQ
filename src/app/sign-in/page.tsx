@@ -59,7 +59,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
       <p className="auth-back">
         <Link className="text-link auth-back-link" href="/">
           <ArrowLeftIcon size={15} />
-          Back to browser demo
+          {configured ? "Back to ReceiptIQ" : "Back to browser demo"}
         </Link>
       </p>
     </AuthLayout>

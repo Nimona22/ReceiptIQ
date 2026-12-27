@@ -56,7 +56,10 @@ export default async function WorkspacePage() {
 
       <div className="prototype-notice" role="note">
         <InfoIcon size={16} />
-        <p>Payment requests and reviews stay in this browser. Signing in does not sync your demo data.</p>
+        <p>
+          Payment requests, submissions, and manual reviews are saved to your merchant workspace.
+          Automatic bank verification is unavailable. Only an authorized payment provider can verify a payment.
+        </p>
       </div>
 
       {!workspace.ok ? (
@@ -122,7 +125,7 @@ export default async function WorkspacePage() {
               </span>
               <div>
                 <h2 id="merchant-card-title">Merchant workspace</h2>
-                <p>This account owns the workspace.</p>
+                <p>{merchant ? "This account owns the workspace." : "Set up your store to manage payment requests."}</p>
               </div>
             </div>
             <div className="workspace-card-body">
@@ -171,27 +174,39 @@ export default async function WorkspacePage() {
         </div>
       )}
 
-      <section className="panel workspace-demo-panel">
+      <section className="panel workspace-demo-panel" aria-labelledby="workspace-next-title">
         <div className="workspace-demo-copy">
           <span className="workspace-card-icon" aria-hidden="true">
             <ReceiptTextIcon size={18} />
           </span>
           <div>
-            <h2>Browser demo</h2>
+            <h2 id="workspace-next-title">
+              {merchant ? "Open merchant workspace" : "Complete workspace setup"}
+            </h2>
             <p className="helper-note">
-              Try the payment workflow with fictional data. The demo is separate from your account.
+              {merchant
+                ? "Create payment requests, review submitted references manually, and track recorded income."
+                : "Create your profile and merchant workspace above to unlock payment requests, manual review, and transaction summaries."}
             </p>
           </div>
         </div>
-        <div className="workspace-demo-actions">
-          <Link className="button button-secondary" href="/">
-            Open browser demo
-          </Link>
-          <Link className="button button-forest" href="/requests/new">
-            New demo request
-            <ArrowRightIcon size={16} />
-          </Link>
-        </div>
+        {merchant ? (
+          <div className="workspace-demo-actions">
+            <Link className="button button-secondary" href="/requests">
+              Requests
+            </Link>
+            <Link className="button button-secondary" href="/review">
+              Review queue
+            </Link>
+            <Link className="button button-secondary" href="/requests/new">
+              New request
+            </Link>
+            <Link className="button button-forest" href="/">
+              Go to dashboard
+              <ArrowRightIcon size={16} />
+            </Link>
+          </div>
+        ) : null}
       </section>
     </WorkspaceShell>
   );

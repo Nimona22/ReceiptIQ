@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { focusLinkedReview } from "./focus-linked-review";
 import { AppShell } from "@/components/app-shell";
 import {
   CheckCircleIcon,
@@ -306,6 +307,8 @@ export function LiveReviewView({ context }: { context: LiveMerchantContext }) {
 
               return (
                 <article
+                  ref={focusLinkedReview}
+                  tabIndex={-1}
                   className="panel review-card"
                   id={`submission-${submission.id}`}
                   key={submission.id}

@@ -33,8 +33,7 @@ export default function GlobalError({
           </span>
           <h1>Something went wrong</h1>
           <p>
-            This view couldn&apos;t be loaded. Your browser-local demo records are still stored in this browser, so you
-            can try again safely.
+            We couldn&apos;t load this page. Check your connection and try again.
           </p>
           <div className="status-actions">
             <button type="button" className="button button-primary" onClick={reset}>

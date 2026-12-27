@@ -179,7 +179,8 @@ export function DemoPaymentView({ code }: { code: string }) {
     );
   }
 
-  if (submitted) {
+  const effectiveStatus = getEffectiveRequestStatus(request);
+  if (submitted && effectiveStatus === "pending_review") {
     return (
       <PayFrame>
         <div className="pay-state" role="status">
@@ -213,7 +214,6 @@ export function DemoPaymentView({ code }: { code: string }) {
     );
   }
 
-  const effectiveStatus = getEffectiveRequestStatus(request);
   const alreadyPending =
     effectiveStatus === "pending_review" || effectiveStatus === "submitted" || hasActiveSubmission(request);
   const isClosed =

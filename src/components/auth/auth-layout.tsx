@@ -14,7 +14,7 @@ export function AuthLayout({
   return (
     <main className="auth-page">
       <a className="skip-link" href="#auth-content">
-        Skip to form
+        Skip to content
       </a>
 
       <aside className="auth-aside" aria-label="About ReceiptIQ">
@@ -25,8 +25,7 @@ export function AuthLayout({
         <div className="auth-aside-body">
           <h2>One store, one workspace.</h2>
           <p>
-            Manage your profile and merchant details here. Payment requests and manual reviews stay in the
-            browser demo.
+            Create payment requests, review references and keep a record of income for your store.
           </p>
         </div>
         <Engraving />

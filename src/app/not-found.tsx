@@ -20,8 +20,7 @@ export default function NotFound() {
           </span>
           <h1>We couldn&apos;t find that page</h1>
           <p>
-            The address may be mistyped, or the page may have moved. Your browser-local demo records are still stored
-            in this browser.
+            Check the address or return to your overview to find a payment request.
           </p>
           <div className="status-actions">
             <Link href="/" className="button button-primary">
