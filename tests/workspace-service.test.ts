@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { profileInputSchema, merchantInputSchema } from "../src/lib/auth/validation";
 import {
   buildMerchantInsertPayload,
-  buildProfileUpsertPayload,
+  buildProfileInsertPayload,
   loadWorkspace,
   onboardMerchant,
   saveProfile,
@@ -18,7 +18,7 @@ type TerminalResponse = {
 
 type RecordedQuery = {
   table: string;
-  action?: "select" | "insert" | "update" | "upsert";
+  action?: "select" | "insert" | "update";
   payload?: unknown;
   columns?: string;
   filters: Array<[string, unknown]>;
@@ -36,12 +36,6 @@ function createFakeWorkspaceClient(handler: (query: RecordedQuery) => TerminalRe
         select(columns: string) {
           query.columns = columns;
           if (!query.action) query.action = "select";
-          return builder;
-        },
-        upsert(payload: unknown, options?: unknown) {
-          query.action = "upsert";
-          query.payload = payload;
-          query.options = options;
           return builder;
         },
         insert(payload: unknown) {
@@ -89,8 +83,8 @@ const merchantRow = {
 };
 
 describe("ReceiptIQ workspace service", () => {
-  it("derives profile id and merchant owner from the verified identity and never sends role", () => {
-    const profilePayload = buildProfileUpsertPayload(identityA, "Campus Store", "2026-01-02T00:00:00.000Z");
+  it("derives profile insert id and merchant owner from the verified identity and never sends role", () => {
+    const profilePayload = buildProfileInsertPayload(identityA, "Campus Store", "2026-01-02T00:00:00.000Z");
     assert.deepEqual(profilePayload, {
       id: identityA.userId,
       display_name: "Campus Store",
@@ -118,25 +112,67 @@ describe("ReceiptIQ workspace service", () => {
     );
   });
 
-  it("saves profile via idempotent upsert on the verified user id", async () => {
-    const { client, queries } = createFakeWorkspaceClient(() => ({ data: profileRow, error: null }));
+  it("creates a profile with an insert scoped to the verified identity", async () => {
+    const { client, queries } = createFakeWorkspaceClient((query) => {
+      if (query.action === "insert") return { data: profileRow, error: null };
+      return { data: null, error: { message: "unexpected query" } };
+    });
 
-    const first = await saveProfile(client, identityA, { displayName: "Campus Store" }, "2026-01-02T00:00:00.000Z");
-    const second = await saveProfile(client, identityA, { displayName: "Campus Store" }, "2026-01-03T00:00:00.000Z");
+    const result = await saveProfile(
+      client,
+      identityA,
+      { displayName: "Campus Store" },
+      "2026-01-02T00:00:00.000Z",
+    );
 
-    assert.equal(first.ok, true);
-    assert.equal(second.ok, true);
+    assert.equal(result.ok, true);
+    assert.equal(queries.length, 1);
+    assert.equal(queries[0]?.table, "profiles");
+    assert.equal(queries[0]?.action, "insert");
+    assert.deepEqual(queries[0]?.payload, {
+      id: identityA.userId,
+      display_name: "Campus Store",
+      updated_at: "2026-01-02T00:00:00.000Z",
+    });
+    assert.equal("role" in (queries[0]?.payload as Record<string, unknown>), false);
+  });
+
+  it("updates an existing profile only after a duplicate insert, using mutable columns", async () => {
+    const { client, queries } = createFakeWorkspaceClient((query) => {
+      if (query.action === "insert") {
+        return { data: null, error: { code: "23505", message: "duplicate key" } };
+      }
+      if (query.action === "update") {
+        return {
+          data: {
+            ...profileRow,
+            display_name: "Campus Store Updated",
+            updated_at: "2026-01-03T00:00:00.000Z",
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: { message: "unexpected query" } };
+    });
+
+    const result = await saveProfile(
+      client,
+      identityA,
+      { displayName: "Campus Store Updated" },
+      "2026-01-03T00:00:00.000Z",
+    );
+
+    assert.equal(result.ok, true);
     assert.equal(queries.length, 2);
-    for (const query of queries) {
-      assert.equal(query.table, "profiles");
-      assert.equal(query.action, "upsert");
-      assert.deepEqual(query.options, { onConflict: "id" });
-      const payload = query.payload as Record<string, unknown>;
-      assert.equal(payload.id, identityA.userId);
-      assert.equal("role" in payload, false);
-    }
-    assert.equal((queries[0]?.payload as Record<string, unknown>).updated_at, "2026-01-02T00:00:00.000Z");
-    assert.equal((queries[1]?.payload as Record<string, unknown>).updated_at, "2026-01-03T00:00:00.000Z");
+    assert.equal(queries[0]?.action, "insert");
+    assert.equal(queries[1]?.action, "update");
+    assert.deepEqual(queries[1]?.filters, [["id", identityA.userId]]);
+    assert.deepEqual(queries[1]?.payload, {
+      display_name: "Campus Store Updated",
+      updated_at: "2026-01-03T00:00:00.000Z",
+    });
+    assert.equal("id" in (queries[1]?.payload as Record<string, unknown>), false);
+    assert.equal("role" in (queries[1]?.payload as Record<string, unknown>), false);
   });
 
   it("rejects invalid or extra profile fields before calling the database", async () => {
