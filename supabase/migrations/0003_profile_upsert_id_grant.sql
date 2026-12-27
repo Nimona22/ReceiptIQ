@@ -1,0 +1,27 @@
+-- Phase 1A fix: allow PostgREST merge-upsert to include `id` in ON CONFLICT DO UPDATE.
+--
+-- This migration is additive. Do not edit 0001_initial_schema.sql or
+-- 0002_auth_workspace_foundation.sql.
+--
+-- PostgREST sends `Prefer: resolution=merge-duplicates` for
+-- `supabase.from("profiles").upsert({ id, display_name, updated_at }, { onConflict: "id" })`,
+-- which generates:
+--   INSERT INTO public.profiles (id, display_name, updated_at)
+--   VALUES (...)
+--   ON CONFLICT (id) DO UPDATE
+--   SET id = EXCLUDED.id,
+--       display_name = EXCLUDED.display_name,
+--       updated_at = EXCLUDED.updated_at;
+--
+-- PostgreSQL enforces column-level UPDATE privileges on every column in the
+-- DO UPDATE SET clause. Without UPDATE (id), even a first-time own-profile
+-- upsert fails with `permission denied for table profiles`.
+--
+-- Identity and role protections remain strictly enforced by RLS policies from
+-- 0002_auth_workspace_foundation.sql:
+--   USING (id = (select auth.uid()) and role = 'customer')
+--   WITH CHECK (id = (select auth.uid()) and role = 'customer')
+-- Because both OLD.id and NEW.id must equal auth.uid(), an authenticated user
+-- cannot reassign `id` to another user's identity. Column privileges on `role`
+-- remain revoked.
+grant update (id) on table public.profiles to authenticated;

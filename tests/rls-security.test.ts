@@ -264,14 +264,40 @@ describe("ReceiptIQ Phase 1A database security (real Postgres RLS via PGlite)", 
       assert.equal(inserted.rows[0]?.id, USER_A);
       assert.equal(inserted.rows[0]?.role, "customer");
 
-      // Idempotent upsert used by the server action: repeating it updates one row.
+      // Verify column-level privileges: role stays ungranted; id is granted on
+      // UPDATE only so PostgREST merge-upsert (`SET id = EXCLUDED.id`) works
+      // while RLS keeps id bound to auth.uid().
+      const profileColPrivs = await db.query<{
+        can_insert_id: boolean;
+        can_update_id: boolean;
+        can_insert_role: boolean;
+        can_update_role: boolean;
+      }>(
+        `select
+           has_column_privilege('authenticated', 'public.profiles', 'id', 'INSERT') as can_insert_id,
+           has_column_privilege('authenticated', 'public.profiles', 'id', 'UPDATE') as can_update_id,
+           has_column_privilege('authenticated', 'public.profiles', 'role', 'INSERT') as can_insert_role,
+           has_column_privilege('authenticated', 'public.profiles', 'role', 'UPDATE') as can_update_role`,
+      );
+      assert.deepEqual(profileColPrivs.rows[0], {
+        can_insert_id: true,
+        can_update_id: true,
+        can_insert_role: false,
+        can_update_role: false,
+      });
+
+      // Exact PostgREST merge-upsert used by src/lib/workspace/service.ts:
+      // `resolution=merge-duplicates` sets every supplied column including `id`.
+      // Must succeed for both initial insert and subsequent conflict update.
       for (const displayName of ["Alice", "Alice Updated"]) {
         const upsert = await asUser(db, USER_A, (tx) =>
           tx.query<{ id: string; display_name: string; role: string }>(
             `insert into public.profiles (id, display_name, updated_at)
              values ($1, $2, now())
              on conflict (id) do update
-             set display_name = excluded.display_name, updated_at = excluded.updated_at
+             set id = excluded.id,
+                 display_name = excluded.display_name,
+                 updated_at = excluded.updated_at
              returning id, display_name, role`,
             [USER_A, displayName],
           ),
@@ -286,6 +312,37 @@ describe("ReceiptIQ Phase 1A database security (real Postgres RLS via PGlite)", 
         tx.query<{ count: string }>("select count(*)::text as count from public.profiles"),
       );
       assert.equal(countA.rows[0]?.count, "1");
+
+      // Changing own profile id to another user's identity is rejected by RLS.
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query("update public.profiles set id = $1 where id = $2", [USER_B, USER_A]),
+        ),
+        /row-level security/i,
+      );
+      const idAfterAttempt = await asUser(db, USER_A, (tx) =>
+        tx.query<{ id: string }>("select id from public.profiles"),
+      );
+      assert.deepEqual(
+        idAfterAttempt.rows.map((row) => row.id),
+        [USER_A],
+      );
+
+      // PostgREST merge-upsert targeting another user's id is rejected by RLS.
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query(
+            `insert into public.profiles (id, display_name, updated_at)
+             values ($1, $2, now())
+             on conflict (id) do update
+             set id = excluded.id,
+                 display_name = excluded.display_name,
+                 updated_at = excluded.updated_at`,
+            [USER_B, "Spoofed Bob"],
+          ),
+        ),
+        /row-level security/i,
+      );
 
       // Plain duplicate insert violates the primary key; the app handles this
       // as an idempotent conflict via upsert on id.
@@ -314,6 +371,25 @@ describe("ReceiptIQ Phase 1A database security (real Postgres RLS via PGlite)", 
         asUser(db, USER_A, (tx) => tx.query("update public.profiles set role = 'admin' where id = $1", [USER_A])),
         /permission denied/i,
       );
+
+      // Verify first-time own-profile creation via the complete PostgREST
+      // merge-upsert succeeds for a brand-new user (no pre-existing row).
+      const firstUpsertC = await asUser(db, USER_C, (tx) =>
+        tx.query<{ id: string; display_name: string; role: string }>(
+          `insert into public.profiles (id, display_name, updated_at)
+           values ($1, $2, now())
+           on conflict (id) do update
+           set id = excluded.id,
+               display_name = excluded.display_name,
+               updated_at = excluded.updated_at
+           returning id, display_name, role`,
+          [USER_C, "Carol Initial"],
+        ),
+      );
+      assert.equal(firstUpsertC.rows.length, 1);
+      assert.equal(firstUpsertC.rows[0]?.id, USER_C);
+      assert.equal(firstUpsertC.rows[0]?.display_name, "Carol Initial");
+      assert.equal(firstUpsertC.rows[0]?.role, "customer");
 
       // Own display_name update succeeds and role remains customer.
       const updated = await asUser(db, USER_A, (tx) =>
