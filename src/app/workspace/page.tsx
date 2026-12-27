@@ -2,6 +2,15 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthLayout } from "@/components/auth/auth-layout";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  BuildingIcon,
+  CircleAlertIcon,
+  InfoIcon,
+  ReceiptTextIcon,
+  UserIcon,
+} from "@/components/icons";
 import { MerchantForm } from "@/components/workspace/merchant-form";
 import { ProfileForm } from "@/components/workspace/profile-form";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
@@ -18,8 +27,9 @@ export default async function WorkspacePage() {
       <AuthLayout title="Account workspace" description="This area requires Supabase authentication configuration.">
         <SupabaseSetupNotice />
         <p className="auth-back">
-          <Link className="text-link" href="/">
-            ← Back to browser demo
+          <Link className="text-link auth-back-link" href="/">
+            <ArrowLeftIcon size={15} />
+            Back to browser demo
           </Link>
         </p>
       </AuthLayout>
@@ -40,15 +50,15 @@ export default async function WorkspacePage() {
   return (
     <WorkspaceShell email={identity.email}>
       <div className="workspace-heading">
-        <p className="eyebrow">AUTHENTICATED AREA</p>
+        <p className="eyebrow">Authenticated area</p>
         <h1>Account &amp; merchant workspace</h1>
         <p className="page-description">
           Manage your account profile and merchant workspace ownership. This area is authenticated with Supabase.
         </p>
       </div>
 
-      <div className="demo-notice">
-        <span className="notice-icon">i</span>
+      <div className="prototype-notice" role="note">
+        <InfoIcon size={16} aria-hidden="true" />
         <p>
           <strong>Demo workflow is separate:</strong> payment requests, customer submissions and the review queue still
           use demo data stored in this browser only. Signing in does not persist or move demo data into Supabase yet.
@@ -57,17 +67,23 @@ export default async function WorkspacePage() {
 
       {!workspace.ok ? (
         <section className="panel">
-          <div className="empty-state" role="alert">
+          <div className="empty-state empty-state-danger" role="alert">
+            <span className="empty-state-icon" aria-hidden="true">
+              <CircleAlertIcon size={22} />
+            </span>
             <strong>We couldn&apos;t load your workspace</strong>
             <p>{workspace.message}</p>
           </div>
         </section>
       ) : (
         <div className="workspace-grid">
-          <section className="panel workspace-card">
-            <div className="panel-heading">
+          <section className="panel workspace-card" aria-labelledby="profile-card-title">
+            <div className="panel-heading workspace-card-heading">
+              <span className="workspace-card-icon" aria-hidden="true">
+                <UserIcon size={18} />
+              </span>
               <div>
-                <h2>Profile</h2>
+                <h2 id="profile-card-title">Profile</h2>
                 <p>Your profile is visible only to your account.</p>
               </div>
             </div>
@@ -106,10 +122,13 @@ export default async function WorkspacePage() {
             </div>
           </section>
 
-          <section className="panel workspace-card">
-            <div className="panel-heading">
+          <section className="panel workspace-card" aria-labelledby="merchant-card-title">
+            <div className="panel-heading workspace-card-heading">
+              <span className="workspace-card-icon" aria-hidden="true">
+                <BuildingIcon size={18} />
+              </span>
               <div>
-                <h2>Merchant workspace</h2>
+                <h2 id="merchant-card-title">Merchant workspace</h2>
                 <p>Ownership is tied to your authenticated account on the server.</p>
               </div>
             </div>
@@ -161,19 +180,25 @@ export default async function WorkspacePage() {
       )}
 
       <section className="panel workspace-demo-panel">
-        <div>
-          <h2>Browser demo</h2>
-          <p className="helper-note">
-            The existing payment-request and review workflow is still a localStorage demo and does not load records
-            from your merchant workspace.
-          </p>
+        <div className="workspace-demo-copy">
+          <span className="workspace-card-icon" aria-hidden="true">
+            <ReceiptTextIcon size={18} />
+          </span>
+          <div>
+            <h2>Browser demo</h2>
+            <p className="helper-note">
+              The existing payment-request and review workflow is still a localStorage demo and does not load records
+              from your merchant workspace.
+            </p>
+          </div>
         </div>
         <div className="workspace-demo-actions">
           <Link className="button button-secondary" href="/">
             Open browser demo
           </Link>
-          <Link className="button button-secondary" href="/requests/new">
+          <Link className="button button-primary" href="/requests/new">
             New demo request
+            <ArrowRightIcon size={16} />
           </Link>
         </div>
       </section>

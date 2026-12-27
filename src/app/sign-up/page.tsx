@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AuthLayout } from "@/components/auth/auth-layout";
 import { SignUpForm } from "@/components/auth/sign-up-form";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import { ArrowLeftIcon } from "@/components/icons";
 import { getVerifiedIdentity } from "@/lib/auth/flows";
 import { sanitizeNextPath } from "@/lib/auth/routing";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -33,8 +34,9 @@ export default async function SignUpPage({ searchParams }: { searchParams: Searc
     <AuthLayout title="Create your account" description="Use email and password. Email confirmation may be required before you can sign in.">
       {!configured ? <SupabaseSetupNotice /> : <SignUpForm next={next} />}
       <p className="auth-back">
-        <Link className="text-link" href="/">
-          ← Back to browser demo
+        <Link className="text-link auth-back-link" href="/">
+          <ArrowLeftIcon size={15} />
+          Back to browser demo
         </Link>
       </p>
     </AuthLayout>

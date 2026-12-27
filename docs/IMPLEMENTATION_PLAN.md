@@ -7,7 +7,7 @@
 - [x] Merchant dashboard and browser demo workflow
 - [x] Payment-request creation and shareable customer demo page
 - [x] Pending-review queue with manual confirm/reject
-- [ ] Install dependencies and run typecheck/lint/build
+- [x] Install dependencies and run typecheck/lint/build
 - [ ] Review and apply database migration in a disposable Supabase project
 - [ ] Add tested RLS policies before exposing financial data
 

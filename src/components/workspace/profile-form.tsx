@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { saveProfileAction } from "@/app/workspace/actions";
+import { CircleAlertIcon, CheckCircleIcon } from "@/components/icons";
 import { INITIAL_FORM_STATE } from "@/lib/auth/form-state";
 
 export function ProfileForm({
@@ -15,28 +16,34 @@ export function ProfileForm({
 
   return (
     <form action={action} className="workspace-form">
-      <label className="field-label" htmlFor="profile-display-name">
-        Display name
-      </label>
-      <input
-        id="profile-display-name"
-        name="displayName"
-        type="text"
-        defaultValue={defaultDisplayName}
-        required
-        maxLength={80}
-        className="text-input"
-        placeholder="e.g. Campus Store"
-      />
+      <div className="field">
+        <label className="field-label" htmlFor="profile-display-name">
+          Display name
+        </label>
+        <input
+          id="profile-display-name"
+          name="displayName"
+          type="text"
+          defaultValue={defaultDisplayName}
+          required
+          maxLength={80}
+          className="text-input"
+          placeholder="e.g. Campus Store"
+          autoComplete="name"
+        />
+        <p className="field-hint">Shown on your account. You can change it at any time.</p>
+      </div>
 
       {state.status === "error" && state.message ? (
-        <p className="form-error" role="alert">
-          {state.message}
+        <p className="form-error form-feedback-line" role="alert">
+          <CircleAlertIcon size={15} aria-hidden="true" />
+          <span>{state.message}</span>
         </p>
       ) : null}
       {state.status === "success" && state.message ? (
-        <p className="form-success" role="status">
-          {state.message}
+        <p className="form-success form-feedback-line" role="status">
+          <CheckCircleIcon size={15} aria-hidden="true" />
+          <span>{state.message}</span>
         </p>
       ) : null}
 

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AuthLayout } from "@/components/auth/auth-layout";
 import { SignInForm } from "@/components/auth/sign-in-form";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import { ArrowLeftIcon, CircleAlertIcon, CheckCircleIcon } from "@/components/icons";
 import { getAuthPageMessage } from "@/lib/auth/errors";
 import { getVerifiedIdentity } from "@/lib/auth/flows";
 import { sanitizeNextPath } from "@/lib/auth/routing";
@@ -40,7 +41,15 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
       ) : (
         <>
           {message ? (
-            <div className={`feedback-banner auth-notice ${error ? "error" : "success"}`} role="status">
+            <div
+              className={`form-feedback auth-notice ${error ? "is-error" : "is-success"}`}
+              role={error ? "alert" : "status"}
+            >
+              {error ? (
+                <CircleAlertIcon size={17} aria-hidden="true" />
+              ) : (
+                <CheckCircleIcon size={17} aria-hidden="true" />
+              )}
               <span>{message}</span>
             </div>
           ) : null}
@@ -48,8 +57,9 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
         </>
       )}
       <p className="auth-back">
-        <Link className="text-link" href="/">
-          ← Back to browser demo
+        <Link className="text-link auth-back-link" href="/">
+          <ArrowLeftIcon size={15} />
+          Back to browser demo
         </Link>
       </p>
     </AuthLayout>
