@@ -18,7 +18,6 @@ export default function NotFound() {
           <span className="status-icon neutral" aria-hidden="true">
             <CompassIcon size={26} />
           </span>
-          <p className="eyebrow">404 · Page not found</p>
           <h1>We couldn&apos;t find that page</h1>
           <p>
             The address may be mistyped, or the page may have moved. Your browser-local demo records are still stored

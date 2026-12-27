@@ -1,5 +1,34 @@
 export type ProfileRole = "merchant" | "customer" | "admin";
 
+export type PaymentRequestStatus =
+  | "created"
+  | "submitted"
+  | "pending_review"
+  | "verified"
+  | "manually_confirmed"
+  | "rejected"
+  | "expired"
+  | "cancelled";
+
+export type PaymentSubmissionStatus =
+  | "submitted"
+  | "pending_review"
+  | "verified"
+  | "manually_confirmed"
+  | "rejected";
+
+export type TransactionType = "income" | "expense";
+
+export type TransactionSource = "manual" | "receipt" | "payment_provider";
+
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
+
 export type Database = {
   public: {
     Tables: {
@@ -46,11 +75,227 @@ export type Database = {
           business_type?: string | null;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "merchants_owner_user_id_fkey";
+            columns: ["owner_user_id"];
+            isOneToOne: true;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      payment_requests: {
+        Row: {
+          id: string;
+          merchant_id: string;
+          public_code: string;
+          description: string;
+          amount_minor: number;
+          currency: string;
+          status: PaymentRequestStatus;
+          expires_at: string | null;
+          created_by: string;
+          created_at: string;
+          updated_at: string;
+        };
+        // Matches column-level INSERT grant in 0004_financial_rls_and_workflows.sql.
+        // id, public_code, status, and timestamps are DB-generated.
+        Insert: {
+          merchant_id: string;
+          description: string;
+          amount_minor: number;
+          currency?: string;
+          expires_at?: string | null;
+          created_by: string;
+        };
+        // No UPDATE grant for client roles; transitions run through workflow RPCs.
+        Update: Record<string, never>;
+        Relationships: [
+          {
+            foreignKeyName: "payment_requests_merchant_id_fkey";
+            columns: ["merchant_id"];
+            isOneToOne: false;
+            referencedRelation: "merchants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "payment_requests_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      payment_submissions: {
+        Row: {
+          id: string;
+          payment_request_id: string;
+          customer_user_id: string | null;
+          provider_name: string | null;
+          transaction_reference: string | null;
+          evidence_object_path: string | null;
+          submitted_amount_minor: number | null;
+          currency: string | null;
+          status: PaymentSubmissionStatus;
+          review_reason: string | null;
+          reviewed_by: string | null;
+          reviewed_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        // Written exclusively via submit_payment_reference / review_payment_submission RPCs.
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [
+          {
+            foreignKeyName: "payment_submissions_payment_request_id_fkey";
+            columns: ["payment_request_id"];
+            isOneToOne: false;
+            referencedRelation: "payment_requests";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "payment_submissions_customer_user_id_fkey";
+            columns: ["customer_user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "payment_submissions_reviewed_by_fkey";
+            columns: ["reviewed_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      transactions: {
+        Row: {
+          id: string;
+          merchant_id: string | null;
+          owner_user_id: string;
+          payment_submission_id: string | null;
+          receipt_id: string | null;
+          transaction_type: TransactionType;
+          description: string;
+          category: string | null;
+          amount_minor: number;
+          currency: string;
+          occurred_at: string;
+          source: TransactionSource;
+          created_at: string;
+          updated_at: string;
+        };
+        // Written exclusively via workflow RPCs.
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [
+          {
+            foreignKeyName: "transactions_merchant_id_fkey";
+            columns: ["merchant_id"];
+            isOneToOne: false;
+            referencedRelation: "merchants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "transactions_owner_user_id_fkey";
+            columns: ["owner_user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "transactions_payment_submission_id_fkey";
+            columns: ["payment_submission_id"];
+            isOneToOne: false;
+            referencedRelation: "payment_submissions";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      audit_events: {
+        Row: {
+          id: string;
+          actor_user_id: string | null;
+          merchant_id: string | null;
+          entity_type: string;
+          entity_id: string;
+          action: string;
+          previous_state: Json | null;
+          new_state: Json | null;
+          reason: string | null;
+          created_at: string;
+        };
+        // Append-only: written exclusively by security-definer workflow functions.
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [
+          {
+            foreignKeyName: "audit_events_actor_user_id_fkey";
+            columns: ["actor_user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "audit_events_merchant_id_fkey";
+            columns: ["merchant_id"];
+            isOneToOne: false;
+            referencedRelation: "merchants";
+            referencedColumns: ["id"];
+          },
+        ];
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      get_public_payment_request: {
+        Args: {
+          p_public_code: string;
+        };
+        Returns: {
+          public_code: string;
+          description: string;
+          amount_minor: number;
+          currency: string;
+          status: string;
+          expires_at: string | null;
+          merchant_display_name: string;
+        }[];
+      };
+      submit_payment_reference: {
+        Args: {
+          p_public_code: string;
+          p_provider_name: string;
+          p_transaction_reference: string;
+          p_submitted_amount_minor: number;
+          p_currency?: string | null;
+          p_evidence_object_path?: string | null;
+        };
+        Returns: {
+          submission_id: string;
+          status: string;
+          message: string;
+        }[];
+      };
+      review_payment_submission: {
+        Args: {
+          p_submission_id: string;
+          p_decision: string;
+          p_reason?: string | null;
+        };
+        Returns: {
+          submission_id: string;
+          status: string;
+          request_status: string;
+          transaction_id: string | null;
+          message: string;
+        }[];
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

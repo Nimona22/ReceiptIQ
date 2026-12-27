@@ -50,19 +50,13 @@ export default async function WorkspacePage() {
   return (
     <WorkspaceShell email={identity.email}>
       <div className="workspace-heading">
-        <p className="eyebrow">Authenticated area</p>
-        <h1>Account &amp; merchant workspace</h1>
-        <p className="page-description">
-          Manage your account profile and merchant workspace ownership. This area is authenticated with Supabase.
-        </p>
+        <h1>Account &amp; workspace</h1>
+        <p className="page-description">Manage your personal profile and merchant details.</p>
       </div>
 
       <div className="prototype-notice" role="note">
-        <InfoIcon size={16} aria-hidden="true" />
-        <p>
-          <strong>Demo workflow is separate:</strong> payment requests, customer submissions and the review queue still
-          use demo data stored in this browser only. Signing in does not persist or move demo data into Supabase yet.
-        </p>
+        <InfoIcon size={16} />
+        <p>Payment requests and reviews stay in this browser. Signing in does not sync your demo data.</p>
       </div>
 
       {!workspace.ok ? (
@@ -113,8 +107,7 @@ export default async function WorkspacePage() {
               ) : (
                 <>
                   <p className="helper-note">
-                    Create your profile to continue. Your account role starts as <strong>customer</strong> and is not
-                    editable from the browser. Merchant access comes from owning a merchant workspace row.
+                    Your profile starts with the customer role. Create a workspace to manage a store.
                   </p>
                   <ProfileForm key="profile-create" defaultDisplayName="" submitLabel="Create profile" />
                 </>
@@ -129,7 +122,7 @@ export default async function WorkspacePage() {
               </span>
               <div>
                 <h2 id="merchant-card-title">Merchant workspace</h2>
-                <p>Ownership is tied to your authenticated account on the server.</p>
+                <p>This account owns the workspace.</p>
               </div>
             </div>
             <div className="workspace-card-body">
@@ -162,8 +155,7 @@ export default async function WorkspacePage() {
               ) : (
                 <>
                   <p className="helper-note">
-                    Set up your merchant workspace. The owner is derived from your authenticated session on the server
-                    and cannot be assigned to another user. One workspace per account is supported in this phase.
+                    You can own one workspace with this account.
                   </p>
                   <MerchantForm
                     key="merchant-create"
@@ -187,8 +179,7 @@ export default async function WorkspacePage() {
           <div>
             <h2>Browser demo</h2>
             <p className="helper-note">
-              The existing payment-request and review workflow is still a localStorage demo and does not load records
-              from your merchant workspace.
+              Try the payment workflow with fictional data. The demo is separate from your account.
             </p>
           </div>
         </div>
@@ -196,7 +187,7 @@ export default async function WorkspacePage() {
           <Link className="button button-secondary" href="/">
             Open browser demo
           </Link>
-          <Link className="button button-primary" href="/requests/new">
+          <Link className="button button-forest" href="/requests/new">
             New demo request
             <ArrowRightIcon size={16} />
           </Link>

@@ -51,6 +51,7 @@ Read [AGENTS.md](AGENTS.md) and these documents before implementing changes:
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 - [Open questions](docs/OPEN_QUESTIONS.md)
 - [Demo script](docs/DEMO_SCRIPT.md)
+- [Design system](docs/DESIGN_SYSTEM.md) — palette, typography, components, status labels, accessibility baseline.
 
 ## Run locally
 

@@ -9,6 +9,8 @@ import {
   LayoutDashboardIcon,
   ListChecksIcon,
   MenuIcon,
+  UserIcon,
+  InfoIcon,
   ReceiptTextIcon,
   XIcon,
   type IconComponent,
@@ -18,9 +20,14 @@ type AppShellProps = {
   children: ReactNode;
   active: "dashboard" | "requests" | "review";
   title: string;
-  description: string;
+  description: ReactNode;
   action?: ReactNode;
   pendingCount?: number;
+  mode?: "demo" | "live";
+  merchantName?: string;
+  merchantSubtitle?: string;
+  userName?: string;
+  userSubtitle?: string;
 };
 
 const navigation: ReadonlyArray<{
@@ -34,16 +41,37 @@ const navigation: ReadonlyArray<{
   { href: "/review", label: "Review queue", key: "review", icon: ListChecksIcon },
 ];
 
+function initialsForSidebar(name: string): string {
+  const parts = name
+    .replace(/[^\p{L}\p{N} ]/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "MQ";
+  return parts
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
 function SidebarContent({
   active,
   pendingCount,
   hideBrand = false,
   onNavigate,
+  merchantName = "Campus Store",
+  merchantSubtitle = "Demo workspace",
+  userName = "Abebe Mekonnen",
+  userSubtitle = "Demo merchant",
 }: {
   active: AppShellProps["active"];
   pendingCount?: number;
   hideBrand?: boolean;
   onNavigate?: () => void;
+  merchantName?: string;
+  merchantSubtitle?: string;
+  userName?: string;
+  userSubtitle?: string;
 }) {
   return (
     <>
@@ -54,20 +82,14 @@ function SidebarContent({
       ) : null}
 
       <div className="workspace-identity">
-        <span className="workspace-avatar" aria-hidden="true">
-          CS
+        <BuildingIcon />
+        <span>
+          {merchantName}
+          <small>{merchantSubtitle}</small>
         </span>
-        <span className="workspace-identity-copy">
-          <strong>Campus Store</strong>
-          <small>Merchant workspace</small>
-        </span>
-        <span className="workspace-tag">Demo</span>
       </div>
 
-      <p className="sidebar-label" id="workspace-nav-label">
-        Workspace
-      </p>
-      <nav className="sidebar-nav" aria-labelledby="workspace-nav-label">
+      <nav className="sidebar-nav" aria-label="Merchant workspace">
         {navigation.map((item) => {
           const Icon = item.icon;
           const isActive = active === item.key;
@@ -94,31 +116,17 @@ function SidebarContent({
 
       <div className="sidebar-bottom">
         <Link href="/workspace" className="sidebar-account-link" onClick={onNavigate}>
-          <span className="sidebar-account-icon" aria-hidden="true">
-            <BuildingIcon size={16} />
-          </span>
-          <span className="sidebar-account-copy">
-            <strong>Account &amp; workspace</strong>
-            <small>Profile and merchant settings</small>
-          </span>
-          <ArrowUpRightIcon size={15} className="sidebar-account-arrow" />
+          <UserIcon size={18} /> Account &amp; workspace
+          <ArrowUpRightIcon size={16} />
         </Link>
-
-        <div className="sidebar-demo" role="note">
-          <span className="sidebar-demo-dot" aria-hidden="true" />
-          <span>
-            <strong>Demo workspace</strong>
-            <small>Records stay in this browser</small>
-          </span>
-        </div>
 
         <div className="sidebar-profile">
           <span className="profile-avatar" aria-hidden="true">
-            AM
+            {initialsForSidebar(userName)}
           </span>
           <span className="sidebar-profile-copy">
-            <strong>Abebe Mekonnen</strong>
-            <small>Shop owner</small>
+            <strong>{userName}</strong>
+            <small>{userSubtitle}</small>
           </span>
         </div>
       </div>
@@ -126,7 +134,24 @@ function SidebarContent({
   );
 }
 
-export function AppShell({ children, active, title, description, action, pendingCount }: AppShellProps) {
+export function AppShell({
+  children,
+  active,
+  title,
+  description,
+  action,
+  pendingCount,
+  mode = "demo",
+  merchantName,
+  merchantSubtitle,
+  userName,
+  userSubtitle,
+}: AppShellProps) {
+  const resolvedMerchantName = merchantName ?? "Campus Store";
+  const resolvedMerchantSubtitle =
+    merchantSubtitle ?? (mode === "live" ? "Merchant workspace" : "Demo workspace");
+  const resolvedUserName = userName ?? (mode === "live" ? "Merchant owner" : "Abebe Mekonnen");
+  const resolvedUserSubtitle = userSubtitle ?? (mode === "live" ? "Signed in" : "Demo merchant");
   const [menuOpen, setMenuOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -134,6 +159,7 @@ export function AppShell({ children, active, title, description, action, pending
 
   useEffect(() => {
     if (!menuOpen) return;
+    const trigger = triggerRef.current;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     closeRef.current?.focus();
@@ -148,7 +174,9 @@ export function AppShell({ children, active, title, description, action, pending
       const panel = panelRef.current;
       if (!panel) return;
       const focusable = Array.from(
-        panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+        panel.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
       ).filter((element) => element.getClientRects().length > 0);
       if (focusable.length === 0) return;
       const first = focusable[0];
@@ -172,7 +200,7 @@ export function AppShell({ children, active, title, description, action, pending
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("resize", handleResize);
-      triggerRef.current?.focus();
+      trigger?.focus();
     };
   }, [menuOpen]);
 
@@ -183,12 +211,19 @@ export function AppShell({ children, active, title, description, action, pending
       </a>
 
       <aside className="sidebar" aria-label="ReceiptIQ workspace">
-        <SidebarContent active={active} pendingCount={pendingCount} />
+        <SidebarContent
+          active={active}
+          pendingCount={pendingCount}
+          merchantName={resolvedMerchantName}
+          merchantSubtitle={resolvedMerchantSubtitle}
+          userName={resolvedUserName}
+          userSubtitle={resolvedUserSubtitle}
+        />
       </aside>
 
-      <header className="mobile-header">
+      <header className="mobile-header" inert={menuOpen}>
         <Link href="/" className="mobile-brand" aria-label="ReceiptIQ overview">
-          <Brand tone="dark" size={30} />
+          <Brand tone="light" size={30} />
         </Link>
         <button
           ref={triggerRef}
@@ -197,7 +232,7 @@ export function AppShell({ children, active, title, description, action, pending
           onClick={() => setMenuOpen(true)}
           aria-label="Open navigation menu"
           aria-expanded={menuOpen}
-          aria-controls="mobile-navigation"
+          aria-controls={menuOpen ? "mobile-navigation" : undefined}
         >
           <MenuIcon size={18} />
           <span>Menu</span>
@@ -222,7 +257,12 @@ export function AppShell({ children, active, title, description, action, pending
             aria-label="Navigation menu"
           >
             <div className="drawer-header">
-              <Link href="/" className="drawer-brand" onClick={() => setMenuOpen(false)} aria-label="ReceiptIQ overview">
+              <Link
+                href="/"
+                className="drawer-brand"
+                onClick={() => setMenuOpen(false)}
+                aria-label="ReceiptIQ overview"
+              >
                 <Brand tone="light" size={32} />
               </Link>
               <button
@@ -239,45 +279,39 @@ export function AppShell({ children, active, title, description, action, pending
               active={active}
               pendingCount={pendingCount}
               hideBrand
+              merchantName={resolvedMerchantName}
+              merchantSubtitle={resolvedMerchantSubtitle}
+              userName={resolvedUserName}
+              userSubtitle={resolvedUserSubtitle}
               onNavigate={() => setMenuOpen(false)}
             />
           </div>
         </div>
       ) : null}
 
-      <div className="main-area">
-        <header className="topbar">
-          <nav className="breadcrumb" aria-label="Breadcrumb">
-            <span>Workspace</span>
-            <span className="breadcrumb-sep" aria-hidden="true">
-              /
-            </span>
-            <strong aria-current="page">{title}</strong>
-          </nav>
-          <div className="topbar-right">
-            <span className="demo-pill">Demo data</span>
-            <span className="topbar-avatar" title="Abebe Mekonnen" aria-hidden="true">
-              AM
-            </span>
-          </div>
-        </header>
-
+      <div className="main-area" inert={menuOpen}>
         <main id="main-content" className="page-content" tabIndex={-1}>
+          <div className="demo-notice" role="note">
+            <InfoIcon size={17} />
+            {mode === "live" ? (
+              <p>
+                <strong>Manual review mode</strong> Stored in your merchant workspace. Only a
+                payment provider can mark a payment verified.
+              </p>
+            ) : (
+              <p>
+                <strong>Browser demo</strong> Use fictional data. Records stay in this browser. No
+                bank verification.
+              </p>
+            )}
+          </div>
+
           <div className="page-heading">
             <div className="page-heading-copy">
-              <p className="eyebrow">Campus Store · Merchant workspace</p>
               <h1>{title}</h1>
               <p className="page-description">{description}</p>
             </div>
             {action ? <div className="page-action">{action}</div> : null}
-          </div>
-
-          <div className="prototype-notice" role="note">
-            <ReceiptTextIcon size={16} aria-hidden="true" />
-            <p>
-              <strong>Browser-local prototype.</strong> Records stay in this browser and payments are not
-              bank-verified. Manual confirmation records a merchant review only.
-            </p>
           </div>
 
           {children}

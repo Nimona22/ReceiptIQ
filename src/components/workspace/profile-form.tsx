@@ -28,10 +28,11 @@ export function ProfileForm({
           required
           maxLength={80}
           className="text-input"
-          placeholder="e.g. Campus Store"
+          placeholder="Your name"
+          aria-describedby="display-help"
           autoComplete="name"
         />
-        <p className="field-hint">Shown on your account. You can change it at any time.</p>
+        <p id="display-help" className="field-hint">Shown on your account. You can change it at any time.</p>
       </div>
 
       {state.status === "error" && state.message ? (
@@ -48,7 +49,7 @@ export function ProfileForm({
       ) : null}
 
       <div className="form-actions">
-        <button className="button button-primary" type="submit" disabled={pending}>
+        <button className="button button-forest" type="submit" disabled={pending}>
           {pending ? "Saving…" : submitLabel}
         </button>
       </div>

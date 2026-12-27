@@ -22,7 +22,6 @@ export function SignUpForm({ next }: { next: string }) {
         <span className="confirmation-icon" aria-hidden="true">
           <MailIcon size={24} />
         </span>
-        <p className="eyebrow">One more step</p>
         <h2>Check your email</h2>
         <p>
           We sent a confirmation link to <strong>{state.email}</strong>. Confirm your address, then sign in to access

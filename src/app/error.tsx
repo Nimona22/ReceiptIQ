@@ -31,7 +31,6 @@ export default function GlobalError({
           <span className="status-icon danger" aria-hidden="true">
             <CircleAlertIcon size={26} />
           </span>
-          <p className="eyebrow">Unexpected error</p>
           <h1>Something went wrong</h1>
           <p>
             This view couldn&apos;t be loaded. Your browser-local demo records are still stored in this browser, so you

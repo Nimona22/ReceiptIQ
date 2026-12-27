@@ -19,8 +19,8 @@
 - [x] Self-service profile creation with immutable account role
 - [x] Merchant onboarding and ownership model (server-derived owner, RLS enforced)
 - [x] RLS policies tested for cross-user isolation with real-PostgreSQL PGlite tests (also verify in a disposable Supabase project)
-- [ ] Replace browser-local demo store with database persistence
-- [ ] Add durable audit events and full server-side workflow validation
+- [x] Replace browser-local demo store with database persistence (wired to Phase 1B APIs when Supabase is configured; demo fallback remains only when unconfigured)
+- [x] Add durable audit events and full server-side workflow validation (atomic RPCs in `0004`, Zod-validated API routes, PGlite-tested; verify on a live/disposable Supabase project)
 
 ## Milestone 2 — Harden payment request and evidence workflow
 - Persist customer submissions

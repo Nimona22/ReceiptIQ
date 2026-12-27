@@ -13,7 +13,7 @@ export function WorkspaceShell({ email, children }: { email: string | null; chil
       <header className="workspace-header">
         <div className="workspace-header-inner">
           <Link href="/" className="workspace-brand" aria-label="ReceiptIQ home">
-            <Brand tone="dark" size={30} />
+            <Brand tone="light" size={30} />
           </Link>
           <div className="workspace-header-right">
             <span className="workspace-account" title={email ?? "Signed in"}>

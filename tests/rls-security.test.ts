@@ -124,6 +124,110 @@ async function seedProfile(db: PGlite, id: string, displayName: string): Promise
   await db.query("insert into public.profiles (id, display_name) values ($1, $2)", [id, displayName]);
 }
 
+async function seedMerchant(db: PGlite, userId: string, displayName: string): Promise<string> {
+  const result = await asUser(db, userId, (tx) =>
+    tx.query<{ id: string }>(
+      "insert into public.merchants (owner_user_id, display_name) values ($1, $2) returning id",
+      [userId, displayName],
+    ),
+  );
+  const id = result.rows[0]?.id;
+  assert.ok(id, "merchant insert should return an id");
+  return id;
+}
+
+type CreatedRequest = { id: string; public_code: string; status: string };
+
+async function createPaymentRequest(
+  db: PGlite,
+  userId: string,
+  merchantId: string,
+  overrides: {
+    description?: string;
+    amountMinor?: number;
+    currency?: string;
+    expiresAt?: string | null;
+  } = {},
+): Promise<CreatedRequest> {
+  const result = await asUser(db, userId, (tx) =>
+    tx.query<CreatedRequest>(
+      `insert into public.payment_requests
+         (merchant_id, description, amount_minor, currency, expires_at, created_by)
+       values ($1, $2, $3, $4, $5, $6)
+       returning id, public_code, status`,
+      [
+        merchantId,
+        overrides.description ?? "Campus lunch",
+        overrides.amountMinor ?? 12500,
+        overrides.currency ?? "ETB",
+        overrides.expiresAt ?? null,
+        userId,
+      ],
+    ),
+  );
+  const row = result.rows[0];
+  assert.ok(row, "payment_request insert should return a row");
+  return row;
+}
+
+type SubmitResult = { submission_id: string; status: string; message: string };
+
+async function submitAs(
+  db: PGlite,
+  userId: string | null,
+  params: {
+    publicCode: string;
+    provider: string;
+    reference: string;
+    amountMinor: number;
+    currency?: string | null;
+    evidence?: string | null;
+  },
+): Promise<SubmitResult> {
+  const run = (tx: Transaction) =>
+    tx.query<SubmitResult>(
+      "select * from public.submit_payment_reference($1, $2, $3, $4, $5, $6)",
+      [
+        params.publicCode,
+        params.provider,
+        params.reference,
+        params.amountMinor,
+        params.currency ?? null,
+        params.evidence ?? null,
+      ],
+    );
+  const result = userId === null ? await asAnon(db, run) : await asUser(db, userId, run);
+  const row = result.rows[0];
+  assert.ok(row, "submit_payment_reference should return a row");
+  return row;
+}
+
+type ReviewResult = {
+  submission_id: string;
+  status: string;
+  request_status: string;
+  transaction_id: string | null;
+  message: string;
+};
+
+async function reviewAs(
+  db: PGlite,
+  userId: string,
+  submissionId: string,
+  decision: string,
+  reason: string | null = null,
+): Promise<ReviewResult> {
+  const result = await asUser(db, userId, (tx) =>
+    tx.query<ReviewResult>(
+      "select * from public.review_payment_submission($1, $2, $3)",
+      [submissionId, decision, reason],
+    ),
+  );
+  const row = result.rows[0];
+  assert.ok(row, "review_payment_submission should return a row");
+  return row;
+}
+
 async function expectReject(promise: Promise<unknown>, pattern: RegExp): Promise<void> {
   await assert.rejects(promise, (error: unknown) => {
     assert.ok(error instanceof Error, "Expected a database error");
@@ -141,8 +245,8 @@ type PolicyRow = {
   with_check: string | null;
 };
 
-describe("ReceiptIQ Phase 1A database security (real Postgres RLS via PGlite)", () => {
-  it("enables RLS everywhere and leaves financial tables with no policies or client privileges", async () => {
+describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)", () => {
+  it("enables RLS everywhere and applies least-privilege financial policies and grants", async () => {
     await withDatabase(async (db) => {
       const tables = [
         "profiles",
@@ -168,9 +272,8 @@ describe("ReceiptIQ Phase 1A database security (real Postgres RLS via PGlite)", 
 
       const policiesFor = (table: string) => policyRows.rows.filter((row) => row.tablename === table);
 
-      for (const table of FINANCIAL_TABLES) {
-        assert.equal(policiesFor(table).length, 0, `${table} must have no policies in Phase 1A`);
-      }
+      // Receipts stay completely closed to client roles in Phase 1B.
+      assert.equal(policiesFor("receipts").length, 0, "receipts must have no policies yet");
 
       const profilePolicies = policiesFor("profiles");
       assert.equal(profilePolicies.length, 3);
@@ -218,8 +321,38 @@ describe("ReceiptIQ Phase 1A database security (real Postgres RLS via PGlite)", 
       assert.match(merchantUpdate?.with_check ?? "", /owner_user_id/i);
       assert.match(merchantUpdate?.with_check ?? "", /auth\.uid\(\)/);
 
-      // No client role (anon/authenticated) has table privileges on financial tables.
-      const privileges = await db.query<{ table_name: string; role_name: string; privilege: string }>(
+      // Financial-table policies: payment_requests has SELECT + INSERT;
+      // payment_submissions, transactions and audit_events have SELECT only.
+      assert.deepEqual(
+        policiesFor("payment_requests")
+          .map((policy) => policy.cmd)
+          .sort(),
+        ["INSERT", "SELECT"],
+      );
+      for (const table of ["payment_submissions", "transactions", "audit_events"] as const) {
+        assert.deepEqual(
+          policiesFor(table).map((policy) => policy.cmd),
+          ["SELECT"],
+          `${table} must only have a SELECT policy`,
+        );
+      }
+
+      // Every financial policy targets authenticated only and scopes access
+      // through merchants.owner_user_id = auth.uid().
+      for (const table of ["payment_requests", "payment_submissions", "transactions", "audit_events"] as const) {
+        for (const policy of policiesFor(table)) {
+          const roles = Array.isArray(policy.roles) ? policy.roles : [policy.roles];
+          assert.ok(roles.includes("authenticated"), `${policy.policyname} should target authenticated`);
+          assert.ok(!roles.includes("anon"), `${policy.policyname} must not target anon`);
+          assert.ok(!roles.includes("public"), `${policy.policyname} must not target public`);
+          const expression = `${policy.qual ?? ""} ${policy.with_check ?? ""}`;
+          assert.match(expression, /owner_user_id/i, `${policy.policyname} must check merchant ownership`);
+          assert.match(expression, /auth\.uid\(\)/, `${policy.policyname} must bind to auth.uid()`);
+        }
+      }
+
+      // anon has no table privileges at all on financial tables.
+      const anonPrivileges = await db.query<{ table_name: string; role_name: string; privilege: string }>(
         `select t.table_name, r.role_name, p.privilege
          from (values
            ('payment_requests'),
@@ -228,22 +361,81 @@ describe("ReceiptIQ Phase 1A database security (real Postgres RLS via PGlite)", 
            ('transactions'),
            ('audit_events')
          ) as t(table_name)
-         cross join (values ('anon'), ('authenticated')) as r(role_name)
+         cross join (values ('anon')) as r(role_name)
          cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) as p(privilege)
          where has_table_privilege(r.role_name, format('public.%I', t.table_name), p.privilege)`,
       );
-      assert.deepEqual(privileges.rows, []);
-
-      // anon has no privileges at all on the Phase 1A tables either.
-      const anonPrivileges = await db.query<{ table_name: string }>(
-        `select t.table_name
-         from (values ('profiles'), ('merchants')) as t(table_name)
-         where has_table_privilege('anon', format('public.%I', t.table_name), 'SELECT')
-            or has_table_privilege('anon', format('public.%I', t.table_name), 'INSERT')
-            or has_table_privilege('anon', format('public.%I', t.table_name), 'UPDATE')
-            or has_table_privilege('anon', format('public.%I', t.table_name), 'DELETE')`,
-      );
       assert.deepEqual(anonPrivileges.rows, []);
+
+      // authenticated gets only the minimum table-level privileges: SELECT on
+      // the readable financial tables. INSERT on payment_requests is granted
+      // column-by-column (checked below), not at table level.
+      const authPrivileges = await db.query<{ table_name: string; privilege: string }>(
+        `select t.table_name, p.privilege
+         from (values
+           ('payment_requests'),
+           ('payment_submissions'),
+           ('receipts'),
+           ('transactions'),
+           ('audit_events')
+         ) as t(table_name)
+         cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) as p(privilege)
+         where has_table_privilege('authenticated', format('public.%I', t.table_name), p.privilege)
+         order by t.table_name, p.privilege`,
+      );
+      assert.deepEqual(authPrivileges.rows, [
+        { table_name: "audit_events", privilege: "SELECT" },
+        { table_name: "payment_requests", privilege: "SELECT" },
+        { table_name: "payment_submissions", privilege: "SELECT" },
+        { table_name: "transactions", privilege: "SELECT" },
+      ]);
+
+      // Payment request inserts cannot choose status or public_code.
+      const requestColumnPrivileges = await db.query<{
+        can_insert_status: boolean;
+        can_insert_public_code: boolean;
+        can_insert_created_by: boolean;
+        can_insert_merchant_id: boolean;
+      }>(
+        `select
+           has_column_privilege('authenticated', 'public.payment_requests', 'status', 'INSERT') as can_insert_status,
+           has_column_privilege('authenticated', 'public.payment_requests', 'public_code', 'INSERT') as can_insert_public_code,
+           has_column_privilege('authenticated', 'public.payment_requests', 'created_by', 'INSERT') as can_insert_created_by,
+           has_column_privilege('authenticated', 'public.payment_requests', 'merchant_id', 'INSERT') as can_insert_merchant_id`,
+      );
+      assert.deepEqual(requestColumnPrivileges.rows[0], {
+        can_insert_status: false,
+        can_insert_public_code: false,
+        can_insert_created_by: true,
+        can_insert_merchant_id: true,
+      });
+
+      // Function execution privileges: public lookup/submission for both
+      // roles, merchant review for authenticated only.
+      const functionPrivileges = await db.query<{
+        anon_lookup: boolean;
+        anon_submit: boolean;
+        anon_review: boolean;
+        auth_lookup: boolean;
+        auth_submit: boolean;
+        auth_review: boolean;
+      }>(
+        `select
+           has_function_privilege('anon', 'public.get_public_payment_request(text)', 'EXECUTE') as anon_lookup,
+           has_function_privilege('anon', 'public.submit_payment_reference(text,text,text,bigint,text,text)', 'EXECUTE') as anon_submit,
+           has_function_privilege('anon', 'public.review_payment_submission(uuid,text,text)', 'EXECUTE') as anon_review,
+           has_function_privilege('authenticated', 'public.get_public_payment_request(text)', 'EXECUTE') as auth_lookup,
+           has_function_privilege('authenticated', 'public.submit_payment_reference(text,text,text,bigint,text,text)', 'EXECUTE') as auth_submit,
+           has_function_privilege('authenticated', 'public.review_payment_submission(uuid,text,text)', 'EXECUTE') as auth_review`,
+      );
+      assert.deepEqual(functionPrivileges.rows[0], {
+        anon_lookup: true,
+        anon_submit: true,
+        anon_review: false,
+        auth_lookup: true,
+        auth_submit: true,
+        auth_review: true,
+      });
     });
   });
 
@@ -558,25 +750,890 @@ describe("ReceiptIQ Phase 1A database security (real Postgres RLS via PGlite)", 
     });
   });
 
-  it("financial tables reject real select/insert/update/delete attempts by anon and authenticated users", async () => {
+  it("denies anon direct financial access and blocks client writes to immutable financial data", async () => {
     await withDatabase(async (db) => {
       for (const table of FINANCIAL_TABLES) {
-        for (const role of ["anon", "authenticated"] as const) {
-          const runAs = <T>(fn: (tx: Transaction) => Promise<T>) =>
-            role === "anon" ? asAnon(db, fn) : asUser(db, USER_A, fn);
-
-          await expectReject(runAs((tx) => tx.query(`select * from public.${table} limit 1`)), /permission denied/i);
-          await expectReject(
-            runAs((tx) => tx.query(`insert into public.${table} (id) values (gen_random_uuid())`)),
-            /permission denied/i,
-          );
-          await expectReject(
-            runAs((tx) => tx.query(`update public.${table} set id = id where false`)),
-            /permission denied/i,
-          );
-          await expectReject(runAs((tx) => tx.query(`delete from public.${table} where false`)), /permission denied/i);
-        }
+        await expectReject(asAnon(db, (tx) => tx.query(`select * from public.${table} limit 1`)), /permission denied/i);
+        await expectReject(
+          asAnon(db, (tx) => tx.query(`insert into public.${table} (id) values (gen_random_uuid())`)),
+          /permission denied/i,
+        );
+        await expectReject(
+          asAnon(db, (tx) => tx.query(`update public.${table} set id = id where false`)),
+          /permission denied/i,
+        );
+        await expectReject(asAnon(db, (tx) => tx.query(`delete from public.${table} where false`)), /permission denied/i);
       }
+
+      // anon cannot call the merchant-only review function.
+      await expectReject(
+        asAnon(db, (tx) =>
+          tx.query("select * from public.review_payment_submission($1, $2, $3)", [
+            "00000000-0000-4000-8000-000000000000",
+            "manually_confirmed",
+            null,
+          ]),
+        ),
+        /permission denied/i,
+      );
+
+      // authenticated: no UPDATE/DELETE on any financial table.
+      for (const table of FINANCIAL_TABLES) {
+        await expectReject(
+          asUser(db, USER_A, (tx) => tx.query(`update public.${table} set id = id where false`)),
+          /permission denied/i,
+        );
+        await expectReject(
+          asUser(db, USER_A, (tx) => tx.query(`delete from public.${table} where false`)),
+          /permission denied/i,
+        );
+      }
+
+      // authenticated: audit_events and transactions are append-only via
+      // workflow functions; payment_submissions are written by the submission
+      // function only.
+      for (const table of ["payment_submissions", "transactions", "audit_events"] as const) {
+        await expectReject(
+          asUser(db, USER_A, (tx) => tx.query(`insert into public.${table} (id) values (gen_random_uuid())`)),
+          /permission denied/i,
+        );
+      }
+
+      // receipts remain completely closed to authenticated clients.
+      await expectReject(
+        asUser(db, USER_A, (tx) => tx.query("select * from public.receipts limit 1")),
+        /permission denied/i,
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query("insert into public.receipts (owner_user_id, storage_object_path) values ($1, 'x')", [USER_A]),
+        ),
+        /permission denied/i,
+      );
+
+      // Granted SELECTs are readable but RLS hides every row for a user who
+      // owns no merchant data.
+      for (const table of ["payment_requests", "payment_submissions", "transactions", "audit_events"] as const) {
+        const result = await asUser(db, USER_A, (tx) => tx.query(`select * from public.${table}`));
+        assert.equal(result.rows.length, 0, `${table} should expose no rows to an unrelated user`);
+      }
+    });
+  });
+
+  it("merchants: financial tables isolate cross-merchant data and binds payment request inserts to the owner", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Alice");
+      await seedProfile(db, USER_B, "Bob");
+      await seedProfile(db, USER_C, "Carol");
+      const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
+      const merchantB = await seedMerchant(db, USER_B, "Bob Shop");
+
+      const requestA = await createPaymentRequest(db, USER_A, merchantA, { description: "Alice request" });
+      assert.equal(requestA.status, "created");
+      assert.match(requestA.public_code, /^[0-9a-f]{32}$/);
+      const requestB = await createPaymentRequest(db, USER_B, merchantB, {
+        description: "Bob request",
+        amountMinor: 9900,
+      });
+
+      // A cannot create a request for B's merchant or with a spoofed created_by.
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query(
+            `insert into public.payment_requests (merchant_id, description, amount_minor, currency, created_by)
+             values ($1, 'Spoof', 100, 'ETB', $2)`,
+            [merchantB, USER_A],
+          ),
+        ),
+        /row-level security/i,
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query(
+            `insert into public.payment_requests (merchant_id, description, amount_minor, currency, created_by)
+             values ($1, 'Spoof', 100, 'ETB', $2)`,
+            [merchantA, USER_B],
+          ),
+        ),
+        /row-level security/i,
+      );
+
+      // Status and public_code are not client-writable columns.
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query(
+            `insert into public.payment_requests (merchant_id, description, amount_minor, currency, created_by, status)
+             values ($1, 'Pre-verified', 100, 'ETB', $2, 'verified')`,
+            [merchantA, USER_A],
+          ),
+        ),
+        /permission denied/i,
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query(
+            `insert into public.payment_requests (merchant_id, description, amount_minor, currency, created_by, public_code)
+             values ($1, 'Guessable', 100, 'ETB', $2, 'code-123')`,
+            [merchantA, USER_A],
+          ),
+        ),
+        /permission denied/i,
+      );
+
+      // Each merchant sees only their own requests.
+      const listA = await asUser(db, USER_A, (tx) =>
+        tx.query<{ id: string }>("select id from public.payment_requests order by id"),
+      );
+      assert.deepEqual(
+        listA.rows.map((row) => row.id),
+        [requestA.id],
+      );
+      const readB = await asUser(db, USER_A, (tx) =>
+        tx.query("select id from public.payment_requests where id = $1", [requestB.id]),
+      );
+      assert.equal(readB.rows.length, 0);
+
+      // Submissions and manual confirmations for both merchants.
+      const subA = await submitAs(db, null, {
+        publicCode: requestA.public_code,
+        provider: "telebirr",
+        reference: "ISO-A-001",
+        amountMinor: 12500,
+      });
+      const subB = await submitAs(db, null, {
+        publicCode: requestB.public_code,
+        provider: "telebirr",
+        reference: "ISO-B-001",
+        amountMinor: 9900,
+      });
+      const confirmA = await reviewAs(db, USER_A, subA.submission_id, "manually_confirmed");
+      const confirmB = await reviewAs(db, USER_B, subB.submission_id, "manually_confirmed");
+      assert.ok(confirmA.transaction_id);
+      assert.ok(confirmB.transaction_id);
+
+      // A sees only own rows across all four financial tables.
+      const reqRowsA = await asUser(db, USER_A, (tx) =>
+        tx.query<{ id: string }>("select id from public.payment_requests"),
+      );
+      assert.deepEqual(
+        reqRowsA.rows.map((row) => row.id),
+        [requestA.id],
+      );
+      const subRowsA = await asUser(db, USER_A, (tx) =>
+        tx.query<{ id: string }>("select id from public.payment_submissions"),
+      );
+      assert.deepEqual(
+        subRowsA.rows.map((row) => row.id),
+        [subA.submission_id],
+      );
+      const txRowsA = await asUser(db, USER_A, (tx) =>
+        tx.query<{ id: string }>("select id from public.transactions"),
+      );
+      assert.deepEqual(
+        txRowsA.rows.map((row) => row.id),
+        [confirmA.transaction_id],
+      );
+      const auditRowsA = await asUser(db, USER_A, (tx) =>
+        tx.query<{ merchant_id: string; entity_id: string }>(
+          "select merchant_id, entity_id from public.audit_events order by created_at",
+        ),
+      );
+      assert.ok(auditRowsA.rows.length >= 2);
+      for (const row of auditRowsA.rows) {
+        assert.equal(row.merchant_id, merchantA);
+        assert.equal(row.entity_id, subA.submission_id);
+      }
+      const auditRowsB = await asUser(db, USER_B, (tx) =>
+        tx.query<{ merchant_id: string; entity_id: string }>("select merchant_id, entity_id from public.audit_events"),
+      );
+      assert.ok(auditRowsB.rows.length >= 2);
+      for (const row of auditRowsB.rows) {
+        assert.equal(row.merchant_id, merchantB);
+        assert.equal(row.entity_id, subB.submission_id);
+      }
+
+      // Explicit cross-merchant ids return nothing.
+      for (const [table, otherId] of [
+        ["payment_requests", requestB.id],
+        ["payment_submissions", subB.submission_id],
+        ["transactions", confirmB.transaction_id],
+      ] as const) {
+        const res = await asUser(db, USER_A, (tx) => tx.query(`select id from public.${table} where id = $1`, [otherId]));
+        assert.equal(res.rows.length, 0, `A must not read B's ${table} row`);
+      }
+
+      // A signed-in customer can submit and read only their own submission.
+      const requestC = await createPaymentRequest(db, USER_A, merchantA, { description: "Carol order" });
+      const subC = await submitAs(db, USER_C, {
+        publicCode: requestC.public_code,
+        provider: "telebirr",
+        reference: "ISO-C-001",
+        amountMinor: 12500,
+      });
+      const storedC = await db.query<{ customer_user_id: string | null }>(
+        "select customer_user_id from public.payment_submissions where id = $1",
+        [subC.submission_id],
+      );
+      assert.equal(storedC.rows[0]?.customer_user_id, USER_C);
+
+      const customerSubs = await asUser(db, USER_C, (tx) =>
+        tx.query<{ id: string }>("select id from public.payment_submissions"),
+      );
+      assert.deepEqual(
+        customerSubs.rows.map((row) => row.id),
+        [subC.submission_id],
+      );
+      const customerOtherSub = await asUser(db, USER_C, (tx) =>
+        tx.query("select id from public.payment_submissions where id = $1", [subA.submission_id]),
+      );
+      assert.equal(customerOtherSub.rows.length, 0);
+
+      // A non-merchant customer cannot read requests, transactions or audit data.
+      for (const table of ["payment_requests", "transactions", "audit_events"] as const) {
+        const res = await asUser(db, USER_C, (tx) => tx.query(`select id from public.${table}`));
+        assert.equal(res.rows.length, 0, `customer should not read ${table} directly`);
+      }
+    });
+  });
+
+  it("public lookup returns only minimal payment instructions", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Alice");
+      const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
+      const request = await createPaymentRequest(db, USER_A, merchantA, {
+        description: "Campus lunch",
+        amountMinor: 12500,
+      });
+
+      type PublicLookupRow = {
+        public_code: string;
+        description: string;
+        amount_minor: number;
+        currency: string;
+        status: string;
+        expires_at: Date | string | null;
+        merchant_display_name: string;
+      };
+
+      const lookup = await asAnon(db, (tx) =>
+        tx.query<PublicLookupRow>("select * from public.get_public_payment_request($1)", [request.public_code]),
+      );
+      assert.equal(lookup.rows.length, 1);
+      const info = lookup.rows[0];
+      assert.ok(info);
+      assert.deepEqual(Object.keys(info).sort(), [
+        "amount_minor",
+        "currency",
+        "description",
+        "expires_at",
+        "merchant_display_name",
+        "public_code",
+        "status",
+      ]);
+      assert.equal(info.public_code, request.public_code);
+      assert.equal(info.description, "Campus lunch");
+      assert.equal(Number(info.amount_minor), 12500);
+      assert.equal(info.currency, "ETB");
+      assert.equal(info.status, "created");
+      assert.equal(info.expires_at, null);
+      assert.equal(info.merchant_display_name, "Alice Shop");
+
+      const missing = await asAnon(db, (tx) =>
+        tx.query("select * from public.get_public_payment_request($1)", ["does-not-exist"]),
+      );
+      assert.equal(missing.rows.length, 0);
+      const blank = await asAnon(db, (tx) =>
+        tx.query("select * from public.get_public_payment_request($1)", ["   "]),
+      );
+      assert.equal(blank.rows.length, 0);
+
+      const expired = await createPaymentRequest(db, USER_A, merchantA, {
+        expiresAt: "2000-01-01T00:00:00Z",
+      });
+      const expiredLookup = await asAnon(db, (tx) =>
+        tx.query<{ status: string }>("select * from public.get_public_payment_request($1)", [expired.public_code]),
+      );
+      assert.equal(expiredLookup.rows[0]?.status, "expired");
+
+      // After a submission exists, the public lookup still exposes none of the
+      // submission or evidence data.
+      const submitted = await submitAs(db, null, {
+        publicCode: request.public_code,
+        provider: "telebirr",
+        reference: "LOOKUP-001",
+        amountMinor: 12500,
+        evidence: "evidence/private/receipt.png",
+      });
+      const lookupAfter = await asAnon(db, (tx) =>
+        tx.query<PublicLookupRow>("select * from public.get_public_payment_request($1)", [request.public_code]),
+      );
+      assert.equal(lookupAfter.rows.length, 1);
+      const infoAfter = lookupAfter.rows[0];
+      assert.ok(infoAfter);
+      assert.deepEqual(Object.keys(infoAfter).sort(), Object.keys(info).sort());
+      assert.equal(infoAfter.status, "pending_review");
+      const serialized = JSON.stringify(infoAfter);
+      assert.ok(!serialized.includes("evidence"));
+      assert.ok(!serialized.includes("receipt.png"));
+      assert.ok(!serialized.includes(submitted.submission_id));
+      assert.ok(!serialized.includes(USER_A));
+    });
+  });
+
+  it("submission workflow forces pending_review, normalizes references, and audits atomically", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Alice");
+      const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
+      const request = await createPaymentRequest(db, USER_A, merchantA, {
+        description: "Campus lunch",
+        amountMinor: 12500,
+      });
+
+      const submitted = await submitAs(db, null, {
+        publicCode: request.public_code,
+        provider: "  TeleBirr  ",
+        reference: "  TXN-ABC-001 ",
+        amountMinor: 12500,
+        currency: "ETB",
+        evidence: "evidence/private/abc.png",
+      });
+      assert.equal(submitted.status, "pending_review");
+      assert.equal(submitted.message, "Submission received and awaiting review.");
+      assert.match(submitted.submission_id, /^[0-9a-f-]{36}$/i);
+
+      const stored = await db.query<{
+        status: string;
+        provider_name: string;
+        transaction_reference: string;
+        evidence_object_path: string | null;
+        submitted_amount_minor: number;
+        currency: string;
+        customer_user_id: string | null;
+        review_reason: string | null;
+        reviewed_at: Date | null;
+        request_status: string;
+      }>(
+        `select s.status, s.provider_name, s.transaction_reference, s.evidence_object_path,
+                s.submitted_amount_minor, s.currency, s.customer_user_id, s.review_reason,
+                s.reviewed_at, pr.status as request_status
+         from public.payment_submissions s
+         join public.payment_requests pr on pr.id = s.payment_request_id
+         where s.id = $1`,
+        [submitted.submission_id],
+      );
+      const subRow = stored.rows[0];
+      assert.ok(subRow);
+      assert.equal(subRow.status, "pending_review");
+      assert.equal(subRow.provider_name, "telebirr");
+      assert.equal(subRow.transaction_reference, "txn-abc-001");
+      assert.equal(subRow.evidence_object_path, "evidence/private/abc.png");
+      assert.equal(Number(subRow.submitted_amount_minor), 12500);
+      assert.equal(subRow.currency, "ETB");
+      assert.equal(subRow.customer_user_id, null);
+      assert.equal(subRow.review_reason, null);
+      assert.equal(subRow.reviewed_at, null);
+      assert.equal(subRow.request_status, "pending_review");
+
+      const audits = await db.query<{
+        actor_user_id: string | null;
+        merchant_id: string | null;
+        entity_type: string;
+        entity_id: string;
+        action: string;
+        prev_request_status: string;
+        new_request_status: string;
+        new_submission_status: string;
+        new_reference: string;
+        reason: string | null;
+      }>(
+        `select actor_user_id, merchant_id, entity_type, entity_id, action,
+                previous_state->>'request_status' as prev_request_status,
+                new_state->>'request_status' as new_request_status,
+                new_state->>'submission_status' as new_submission_status,
+                new_state->>'transaction_reference' as new_reference,
+                reason
+         from public.audit_events
+         where entity_id = $1`,
+        [submitted.submission_id],
+      );
+      assert.equal(audits.rows.length, 1);
+      const audit = audits.rows[0];
+      assert.ok(audit);
+      assert.equal(audit.actor_user_id, null);
+      assert.equal(audit.merchant_id, merchantA);
+      assert.equal(audit.entity_type, "payment_submission");
+      assert.equal(audit.entity_id, submitted.submission_id);
+      assert.equal(audit.action, "payment_submission.submitted");
+      assert.equal(audit.prev_request_status, "created");
+      assert.equal(audit.new_request_status, "pending_review");
+      assert.equal(audit.new_submission_status, "pending_review");
+      assert.equal(audit.new_reference, "txn-abc-001");
+      assert.equal(audit.reason, null);
+    });
+  });
+
+  it("submission workflow rejects duplicate normalized references and invalid/closed requests", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Alice");
+      await seedProfile(db, USER_B, "Bob");
+      const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
+      const merchantB = await seedMerchant(db, USER_B, "Bob Shop");
+
+      const request1 = await createPaymentRequest(db, USER_A, merchantA);
+      await submitAs(db, null, {
+        publicCode: request1.public_code,
+        provider: "TeleBirr",
+        reference: "DUP-001",
+        amountMinor: 12500,
+      });
+
+      // Same normalized (provider_name, transaction_reference) is rejected
+      // globally, even against another merchant's request.
+      const requestB = await createPaymentRequest(db, USER_B, merchantB, { amountMinor: 9900 });
+      await expectReject(
+        submitAs(db, null, {
+          publicCode: requestB.public_code,
+          provider: "  telebirr ",
+          reference: " dup-001 ",
+          amountMinor: 9900,
+        }),
+        /already been submitted/i,
+      );
+      const requestBState = await db.query<{ status: string }>(
+        "select status from public.payment_requests where id = $1",
+        [requestB.id],
+      );
+      assert.equal(requestBState.rows[0]?.status, "created");
+      const requestBSubs = await db.query("select id from public.payment_submissions where payment_request_id = $1", [
+        requestB.id,
+      ]);
+      assert.equal(requestBSubs.rows.length, 0);
+
+      // A request already pending review rejects another submission.
+      const request2 = await createPaymentRequest(db, USER_A, merchantA);
+      await submitAs(db, null, {
+        publicCode: request2.public_code,
+        provider: "telebirr",
+        reference: "PEND-001",
+        amountMinor: 12500,
+      });
+      await expectReject(
+        submitAs(db, null, {
+          publicCode: request2.public_code,
+          provider: "telebirr",
+          reference: "PEND-002",
+          amountMinor: 12500,
+        }),
+        /awaiting review/i,
+      );
+
+      await expectReject(
+        submitAs(db, null, {
+          publicCode: "missing-code",
+          provider: "telebirr",
+          reference: "NO-001",
+          amountMinor: 12500,
+        }),
+        /not found/i,
+      );
+
+      const expired = await createPaymentRequest(db, USER_A, merchantA, { expiresAt: "2000-01-01T00:00:00Z" });
+      await expectReject(
+        submitAs(db, null, {
+          publicCode: expired.public_code,
+          provider: "telebirr",
+          reference: "EXP-001",
+          amountMinor: 12500,
+        }),
+        /expired/i,
+      );
+
+      // Input validation at the function boundary.
+      const fresh = await createPaymentRequest(db, USER_A, merchantA);
+      await expectReject(
+        submitAs(db, null, {
+          publicCode: fresh.public_code,
+          provider: "   ",
+          reference: "BAD-1",
+          amountMinor: 12500,
+        }),
+        /provider name is required/i,
+      );
+      await expectReject(
+        submitAs(db, null, {
+          publicCode: fresh.public_code,
+          provider: "telebirr",
+          reference: "   ",
+          amountMinor: 12500,
+        }),
+        /transaction reference is required/i,
+      );
+      await expectReject(
+        submitAs(db, null, {
+          publicCode: fresh.public_code,
+          provider: "telebirr",
+          reference: "BAD-2",
+          amountMinor: 0,
+        }),
+        /greater than zero/i,
+      );
+      await expectReject(
+        submitAs(db, null, {
+          publicCode: fresh.public_code,
+          provider: "telebirr",
+          reference: "BAD-3",
+          amountMinor: 12500,
+          currency: "USD",
+        }),
+        /currency does not match/i,
+      );
+      await expectReject(
+        submitAs(db, null, {
+          publicCode: fresh.public_code,
+          provider: "telebirr",
+          reference: "BAD-4",
+          amountMinor: 12500,
+          evidence: "../secret",
+        }),
+        /evidence object path/i,
+      );
+
+      // A rejected/closed request rejects new submissions.
+      const request3 = await createPaymentRequest(db, USER_A, merchantA);
+      const sub3 = await submitAs(db, null, {
+        publicCode: request3.public_code,
+        provider: "telebirr",
+        reference: "CLOSE-001",
+        amountMinor: 12500,
+      });
+      await reviewAs(db, USER_A, sub3.submission_id, "rejected", "Not received");
+      await expectReject(
+        submitAs(db, null, {
+          publicCode: request3.public_code,
+          provider: "telebirr",
+          reference: "CLOSE-002",
+          amountMinor: 12500,
+        }),
+        /closed/i,
+      );
+
+      // Only the three valid submissions and their four audit events persist.
+      const counts = await db.query<{ submissions: string; audits: string }>(
+        `select
+           (select count(*) from public.payment_submissions)::text as submissions,
+           (select count(*) from public.audit_events)::text as audits`,
+      );
+      assert.deepEqual(counts.rows[0], { submissions: "3", audits: "4" });
+    });
+  });
+
+  it("merchant review enforces ownership, transitions, verified ban, and atomic transaction + audit", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Alice");
+      await seedProfile(db, USER_B, "Bob");
+      const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
+      await seedMerchant(db, USER_B, "Bob Shop");
+
+      const request1 = await createPaymentRequest(db, USER_A, merchantA, {
+        description: "Order one",
+        amountMinor: 12500,
+      });
+      const sub1 = await submitAs(db, null, {
+        publicCode: request1.public_code,
+        provider: "telebirr",
+        reference: "REV-001",
+        amountMinor: 12500,
+      });
+
+      // Another merchant cannot review A's submission.
+      await expectReject(
+        reviewAs(db, USER_B, sub1.submission_id, "manually_confirmed"),
+        /not authorized/i,
+      );
+
+      // 'verified' is never accepted, even from the owning merchant.
+      await expectReject(
+        reviewAs(db, USER_A, sub1.submission_id, "verified", "provider says so"),
+        /invalid review decision|verified/i,
+      );
+
+      // Rejection requires a non-empty reason.
+      await expectReject(
+        reviewAs(db, USER_A, sub1.submission_id, "rejected", null),
+        /rejection reason is required/i,
+      );
+      await expectReject(
+        reviewAs(db, USER_A, sub1.submission_id, "rejected", "   "),
+        /rejection reason is required/i,
+      );
+
+      // No state, transaction or audit change survives the failed attempts.
+      const afterFailures = await db.query<{
+        sub_status: string;
+        req_status: string;
+        transactions: string;
+        audits: string;
+      }>(
+        `select
+           (select status from public.payment_submissions where id = $1) as sub_status,
+           (select status from public.payment_requests where id = $2) as req_status,
+           (select count(*) from public.transactions)::text as transactions,
+           (select count(*) from public.audit_events)::text as audits`,
+        [sub1.submission_id, request1.id],
+      );
+      assert.deepEqual(afterFailures.rows[0], {
+        sub_status: "pending_review",
+        req_status: "pending_review",
+        transactions: "0",
+        audits: "1",
+      });
+
+      // Reject with a reason: no income transaction is created.
+      const rejected = await reviewAs(db, USER_A, sub1.submission_id, "rejected", "  Payment not received  ");
+      assert.equal(rejected.submission_id, sub1.submission_id);
+      assert.equal(rejected.status, "rejected");
+      assert.equal(rejected.request_status, "rejected");
+      assert.equal(rejected.transaction_id, null);
+
+      const rejectedRow = await db.query<{
+        status: string;
+        review_reason: string | null;
+        reviewed_by: string | null;
+        reviewed_at: Date | null;
+      }>("select status, review_reason, reviewed_by, reviewed_at from public.payment_submissions where id = $1", [
+        sub1.submission_id,
+      ]);
+      assert.equal(rejectedRow.rows[0]?.status, "rejected");
+      assert.equal(rejectedRow.rows[0]?.review_reason, "Payment not received");
+      assert.equal(rejectedRow.rows[0]?.reviewed_by, USER_A);
+      assert.ok(rejectedRow.rows[0]?.reviewed_at);
+
+      const request1Row = await db.query<{ status: string }>(
+        "select status from public.payment_requests where id = $1",
+        [request1.id],
+      );
+      assert.equal(request1Row.rows[0]?.status, "rejected");
+      const transactionsAfterReject = await db.query("select id from public.transactions");
+      assert.equal(transactionsAfterReject.rows.length, 0);
+
+      const rejectAudit = await db.query<{
+        actor_user_id: string | null;
+        merchant_id: string | null;
+        action: string;
+        prev_submission_status: string;
+        new_request_status: string;
+        reason: string | null;
+      }>(
+        `select actor_user_id, merchant_id, action,
+                previous_state->>'submission_status' as prev_submission_status,
+                new_state->>'request_status' as new_request_status,
+                reason
+         from public.audit_events
+         where entity_id = $1 and action = 'payment_submission.rejected'`,
+        [sub1.submission_id],
+      );
+      assert.equal(rejectAudit.rows.length, 1);
+      assert.equal(rejectAudit.rows[0]?.actor_user_id, USER_A);
+      assert.equal(rejectAudit.rows[0]?.merchant_id, merchantA);
+      assert.equal(rejectAudit.rows[0]?.prev_submission_status, "pending_review");
+      assert.equal(rejectAudit.rows[0]?.new_request_status, "rejected");
+      assert.equal(rejectAudit.rows[0]?.reason, "Payment not received");
+
+      // Re-reviewing a decided submission is an invalid state transition and
+      // adds no transaction or audit event.
+      await expectReject(
+        reviewAs(db, USER_A, sub1.submission_id, "manually_confirmed"),
+        /invalid state transition|already been reviewed/i,
+      );
+      const auditsAfterRetry = await db.query<{ count: string }>(
+        "select count(*)::text as count from public.audit_events where entity_id = $1",
+        [sub1.submission_id],
+      );
+      assert.equal(auditsAfterRetry.rows[0]?.count, "2");
+
+      // Manual confirmation: creates one income transaction (source = manual)
+      // and a matching audit event.
+      const request2 = await createPaymentRequest(db, USER_A, merchantA, {
+        description: "Order two",
+        amountMinor: 25000,
+      });
+      const sub2 = await submitAs(db, null, {
+        publicCode: request2.public_code,
+        provider: "telebirr",
+        reference: "REV-002",
+        amountMinor: 25000,
+      });
+      const confirmed = await reviewAs(db, USER_A, sub2.submission_id, "manually_confirmed", null);
+      assert.equal(confirmed.submission_id, sub2.submission_id);
+      assert.equal(confirmed.status, "manually_confirmed");
+      assert.equal(confirmed.request_status, "manually_confirmed");
+      assert.ok(confirmed.transaction_id);
+      assert.equal(confirmed.message, "Submission manually confirmed.");
+
+      const confirmedSub = await db.query<{
+        status: string;
+        review_reason: string | null;
+        reviewed_by: string | null;
+        reviewed_at: Date | null;
+      }>("select status, review_reason, reviewed_by, reviewed_at from public.payment_submissions where id = $1", [
+        sub2.submission_id,
+      ]);
+      assert.equal(confirmedSub.rows[0]?.status, "manually_confirmed");
+      assert.equal(confirmedSub.rows[0]?.review_reason, "Manually confirmed by merchant.");
+      assert.equal(confirmedSub.rows[0]?.reviewed_by, USER_A);
+      assert.ok(confirmedSub.rows[0]?.reviewed_at);
+
+      const request2Row = await db.query<{ status: string }>(
+        "select status from public.payment_requests where id = $1",
+        [request2.id],
+      );
+      assert.equal(request2Row.rows[0]?.status, "manually_confirmed");
+
+      const tx = await db.query<{
+        merchant_id: string | null;
+        owner_user_id: string;
+        payment_submission_id: string | null;
+        transaction_type: string;
+        description: string;
+        amount_minor: number;
+        currency: string;
+        source: string;
+        receipt_id: string | null;
+      }>(
+        `select merchant_id, owner_user_id, payment_submission_id, transaction_type,
+                description, amount_minor, currency, source, receipt_id
+         from public.transactions
+         where id = $1`,
+        [confirmed.transaction_id],
+      );
+      assert.equal(tx.rows.length, 1);
+      const txRow = tx.rows[0];
+      assert.ok(txRow);
+      assert.equal(txRow.merchant_id, merchantA);
+      assert.equal(txRow.owner_user_id, USER_A);
+      assert.equal(txRow.payment_submission_id, sub2.submission_id);
+      assert.equal(txRow.transaction_type, "income");
+      assert.equal(txRow.description, "Order two");
+      assert.equal(Number(txRow.amount_minor), 25000);
+      assert.equal(txRow.currency, "ETB");
+      assert.equal(txRow.source, "manual");
+      assert.equal(txRow.receipt_id, null);
+
+      const confirmAudit = await db.query<{
+        actor_user_id: string | null;
+        merchant_id: string | null;
+        action: string;
+        prev_submission_status: string;
+        new_submission_status: string;
+        new_request_status: string;
+        new_transaction_id: string | null;
+        reason: string | null;
+      }>(
+        `select actor_user_id, merchant_id, action,
+                previous_state->>'submission_status' as prev_submission_status,
+                new_state->>'submission_status' as new_submission_status,
+                new_state->>'request_status' as new_request_status,
+                new_state->>'transaction_id' as new_transaction_id,
+                reason
+         from public.audit_events
+         where entity_id = $1 and action = 'payment_submission.manually_confirmed'`,
+        [sub2.submission_id],
+      );
+      assert.equal(confirmAudit.rows.length, 1);
+      assert.equal(confirmAudit.rows[0]?.actor_user_id, USER_A);
+      assert.equal(confirmAudit.rows[0]?.merchant_id, merchantA);
+      assert.equal(confirmAudit.rows[0]?.prev_submission_status, "pending_review");
+      assert.equal(confirmAudit.rows[0]?.new_submission_status, "manually_confirmed");
+      assert.equal(confirmAudit.rows[0]?.new_request_status, "manually_confirmed");
+      assert.equal(confirmAudit.rows[0]?.new_transaction_id, confirmed.transaction_id);
+      assert.equal(confirmAudit.rows[0]?.reason, "Manually confirmed by merchant.");
+
+      // Retrying confirmation cannot create a second transaction or audit row.
+      await expectReject(
+        reviewAs(db, USER_A, sub2.submission_id, "manually_confirmed"),
+        /invalid state transition/i,
+      );
+      const txCount = await db.query<{ count: string }>("select count(*)::text as count from public.transactions");
+      assert.equal(txCount.rows[0]?.count, "1");
+      const confirmAuditCount = await db.query<{ count: string }>(
+        "select count(*)::text as count from public.audit_events where entity_id = $1",
+        [sub2.submission_id],
+      );
+      assert.equal(confirmAuditCount.rows[0]?.count, "2");
+
+      // A mismatched submitted amount cannot be manually confirmed.
+      const request3 = await createPaymentRequest(db, USER_A, merchantA, { amountMinor: 12500 });
+      const sub3 = await submitAs(db, null, {
+        publicCode: request3.public_code,
+        provider: "telebirr",
+        reference: "REV-003",
+        amountMinor: 10000,
+      });
+      await expectReject(
+        reviewAs(db, USER_A, sub3.submission_id, "manually_confirmed"),
+        /does not match/i,
+      );
+
+      // Atomicity: force the audit insert to fail after the transaction insert
+      // and verify the entire review rolls back.
+      const request4 = await createPaymentRequest(db, USER_A, merchantA, { amountMinor: 12500 });
+      const sub4 = await submitAs(db, null, {
+        publicCode: request4.public_code,
+        provider: "telebirr",
+        reference: "REV-004",
+        amountMinor: 12500,
+      });
+      await db.exec(`
+        create or replace function public.test_fail_audit_insert()
+        returns trigger
+        language plpgsql
+        as $$
+        begin
+          raise exception 'simulated audit failure' using errcode = 'P0001';
+        end;
+        $$;
+        create trigger test_fail_audit_insert
+        before insert on public.audit_events
+        for each row execute function public.test_fail_audit_insert();
+      `);
+      try {
+        await expectReject(
+          reviewAs(db, USER_A, sub4.submission_id, "manually_confirmed"),
+          /simulated audit failure/i,
+        );
+      } finally {
+        await db.exec(
+          "drop trigger if exists test_fail_audit_insert on public.audit_events; drop function if exists public.test_fail_audit_insert();",
+        );
+      }
+
+      const afterRollback = await db.query<{
+        sub_status: string;
+        reviewed_by: string | null;
+        req_status: string;
+        transactions: string;
+        audits: string;
+      }>(
+        `select
+           (select status from public.payment_submissions where id = $1) as sub_status,
+           (select reviewed_by from public.payment_submissions where id = $1) as reviewed_by,
+           (select status from public.payment_requests where id = $2) as req_status,
+           (select count(*) from public.transactions)::text as transactions,
+           (select count(*) from public.audit_events where entity_id = $1)::text as audits`,
+        [sub4.submission_id, request4.id],
+      );
+      assert.deepEqual(afterRollback.rows[0], {
+        sub_status: "pending_review",
+        reviewed_by: null,
+        req_status: "pending_review",
+        transactions: "1",
+        audits: "1",
+      });
+
+      // Once the simulated failure is removed, the same review succeeds.
+      const retry = await reviewAs(db, USER_A, sub4.submission_id, "manually_confirmed");
+      assert.equal(retry.status, "manually_confirmed");
+      assert.ok(retry.transaction_id);
     });
   });
 });
