@@ -79,11 +79,13 @@ jobs:
           mkdir receiptiq-ci
           cd receiptiq-ci
           supabase init --yes
+          # Avoid collisions with outbound connections using Linux ephemeral ports.
+          sed -i 's/port = 543/port = 243/g' supabase/config.toml
           cp -R "$GITHUB_WORKSPACE/supabase/migrations" supabase/
           supabase start -x studio,edge-runtime,logflare,vector,imgproxy,inbucket > /dev/null
       - name: Test payment integrity, merchant RLS and private storage
         run: |
-          psql -X -v ON_ERROR_STOP=1 postgresql://postgres:postgres@127.0.0.1:54322/postgres \
+          psql -X -v ON_ERROR_STOP=1 postgresql://postgres:postgres@127.0.0.1:24322/postgres \
             -f supabase/tests/payment-integrity.sql -f supabase/tests/private-storage.sql
 
   # Preserve the existing required check name. A skipped dependency must also fail the gate.

@@ -14,7 +14,7 @@ Branch protection on `main` requires the GitHub Actions check **validate** and a
 
 In a clean checkout, run `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`. The tests include the same [payment scenario](../supabase/tests/payment-integrity.sql) as the Supabase job, using PGlite without Docker.
 
-For the full database checks, use Bash, Docker, psql and the Supabase CLI version pinned in the workflow. Run from the repository root with the default local Supabase ports free.
+For the full database checks, use Bash, Docker, psql and the Supabase CLI version pinned in the workflow. Run from the repository root with the default local Supabase ports free. The hosted runner remaps the 543xx service ports to 243xx to avoid conflicts with outgoing connections.
 
 ```bash
 (
