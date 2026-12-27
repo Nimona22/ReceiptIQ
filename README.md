@@ -81,7 +81,7 @@ Run:
 - `npm run lint`
 - `npm run build`
 
-The PGlite tests exercise migrations `0001` and `0002` with actual RLS and table privileges. They are not a substitute for also applying and checking migrations in a disposable Supabase project before deployment, especially because Supabase's managed `auth` schema and grants are simulated locally.
+The PGlite tests apply all SQL migrations in filename order and exercise PostgreSQL RLS with simulated Supabase roles and Auth. See [Continuous integration](docs/CI.md) for the additional checks against a disposable local Supabase stack, required GitHub checks and dependency updates.
 
 ## Security principles
 
