@@ -267,6 +267,28 @@ export type Database = {
           },
         ];
       };
+      provider_webhook_events: {
+        Row: {
+          id: string;
+          provider_name: string;
+          provider_event_id: string;
+          submission_id: string;
+          payload_hash: string;
+          processed_at: string;
+        };
+        // Written exclusively by service_role via verify_payment_submission_from_provider().
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [
+          {
+            foreignKeyName: "provider_webhook_events_submission_id_fkey";
+            columns: ["submission_id"];
+            isOneToOne: false;
+            referencedRelation: "payment_submissions";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       audit_events: {
         Row: {
           id: string;
@@ -416,6 +438,27 @@ export type Database = {
           extraction_status: ReceiptExtractionStatus;
           created_at: string;
           updated_at: string;
+        }[];
+      };
+      verify_payment_submission_from_provider: {
+        Args: {
+          p_provider_name: string;
+          p_provider_event_id: string;
+          p_submission_id: string;
+          p_amount_minor: number;
+          p_currency: string;
+          p_settlement_state: string;
+          p_provider_reference?: string | null;
+          p_payload_hash?: string | null;
+        };
+        Returns: {
+          submission_id: string;
+          status: string;
+          request_status: string;
+          transaction_id: string | null;
+          event_id: string;
+          idempotent_replay: boolean;
+          message: string;
         }[];
       };
     };

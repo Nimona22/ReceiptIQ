@@ -12,6 +12,7 @@ import {
   PlusIcon,
   ReceiptTextIcon,
   ShieldCheckIcon,
+  TriangleAlertIcon,
   XCircleIcon,
   XIcon,
   type IconComponent,
@@ -77,6 +78,18 @@ const EXTRACTION_BADGE: Record<
     className: "status-rejected",
     icon: XCircleIcon,
   },
+};
+
+type ExtractResponseShape = {
+  receipt: ReceiptDTO;
+  suggestion: {
+    merchantLabel: string | null;
+    receiptDate: string | null;
+    totalMinor: number | null;
+    currency: string | null;
+    notes: string | null;
+  };
+  unconfirmed: true;
 };
 
 const ACCEPT_TYPES = ALLOWED_RECEIPT_CONTENT_TYPES.join(",");
@@ -147,6 +160,10 @@ export function LiveReceiptsView({ context }: { context: LiveMerchantContext }) 
   const [editTotal, setEditTotal] = useState("");
   const [editCurrency, setEditCurrency] = useState("ETB");
   const [savingDetail, setSavingDetail] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [extractFeedback, setExtractFeedback] = useState<string | null>(null);
+  const [unconfirmedSuggestion, setUnconfirmedSuggestion] = useState(false);
+  const [suggestionNotes, setSuggestionNotes] = useState<string | null>(null);
   const detailRef = useRef<HTMLElement>(null);
 
   const load = useCallback(async () => {
@@ -328,12 +345,18 @@ export function LiveReceiptsView({ context }: { context: LiveMerchantContext }) 
     setSelectedId(null);
     setDetail(null);
     setDetailError(null);
+    setExtractFeedback(null);
+    setUnconfirmedSuggestion(false);
+    setSuggestionNotes(null);
   }
 
   async function openDetail(receiptId: string) {
     setSelectedId(receiptId);
     setDetail(null);
     setDetailError(null);
+    setExtractFeedback(null);
+    setUnconfirmedSuggestion(false);
+    setSuggestionNotes(null);
     setDetailLoading(true);
     try {
       const response = await fetch(`/api/receipts/${encodeURIComponent(receiptId)}`, {
@@ -411,6 +434,9 @@ export function LiveReceiptsView({ context }: { context: LiveMerchantContext }) 
 
       const updated = payload as ReceiptDTO;
       setDetail((current) => (current ? { ...current, receipt: updated } : null));
+      setUnconfirmedSuggestion(false);
+      setSuggestionNotes(null);
+      setExtractFeedback(null);
       setToast(
         updated.extractionStatus === "confirmed"
           ? "Receipt fields confirmed."
@@ -421,6 +447,67 @@ export function LiveReceiptsView({ context }: { context: LiveMerchantContext }) 
       setDetailError("We couldn't reach the server. Check your connection and try again.");
     } finally {
       setSavingDetail(false);
+    }
+  }
+
+  async function handleExtractSuggestion() {
+    if (!detail || extracting || savingDetail) return;
+    setDetailError(null);
+    setExtractFeedback(null);
+    setExtracting(true);
+    try {
+      const response = await fetch(
+        `/api/receipts/${encodeURIComponent(detail.receipt.id)}/extract`,
+        {
+          method: "POST",
+          cache: "no-store",
+        },
+      );
+      const payload: unknown = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        const retryAfter = response.headers.get("Retry-After");
+        const fallback =
+          response.status === 503
+            ? "AI extraction is not configured; enter receipt details manually."
+            : response.status === 422
+              ? "Automatic extraction is unavailable for this file. Enter receipt details manually."
+              : response.status === 429
+                ? `Too many extraction requests. Please wait ${retryAfter ?? "a moment"} seconds and try again.`
+                : "Automatic extraction failed; enter receipt details manually.";
+        setExtractFeedback(getApiErrorMessage(payload, fallback));
+        setUnconfirmedSuggestion(false);
+        setSuggestionNotes(null);
+        // Refresh list/detail if the server recorded extraction_status = 'failed'.
+        if (response.status !== 503 && response.status !== 429) {
+          await load();
+          setDetail((current) =>
+            current && response.status !== 422
+              ? { ...current, receipt: { ...current.receipt, extractionStatus: "failed" } }
+              : current,
+          );
+        }
+        return;
+      }
+
+      const data = payload as ExtractResponseShape;
+      setDetail((current) => (current ? { ...current, receipt: data.receipt } : null));
+      setEditLabel(data.suggestion.merchantLabel ?? data.receipt.merchantLabel ?? "");
+      setEditDate(data.suggestion.receiptDate ?? data.receipt.receiptDate ?? "");
+      setEditTotal(
+        minorUnitsToDecimalInput(data.suggestion.totalMinor ?? data.receipt.totalMinor),
+      );
+      setEditCurrency(data.suggestion.currency ?? data.receipt.currency ?? "ETB");
+      setUnconfirmedSuggestion(true);
+      setSuggestionNotes(data.suggestion.notes ?? null);
+      setToast("Unconfirmed AI suggestion loaded. Verify against the receipt before confirming.");
+      await load();
+    } catch {
+      setExtractFeedback(
+        "We couldn't reach the server for extraction. Enter receipt details manually.",
+      );
+    } finally {
+      setExtracting(false);
     }
   }
 
@@ -657,6 +744,44 @@ export function LiveReceiptsView({ context }: { context: LiveMerchantContext }) 
                   <span className="field-hint">Signed preview unavailable</span>
                 )}
               </div>
+
+              {detail.receipt.extractionStatus !== "confirmed" ? (
+                <div className="evidence-action-row">
+                  <span className="evidence-attached-label">
+                    <span>
+                      Optional AI prefill suggests fields for review only — it never confirms
+                      receipts, verifies payments, or creates transactions.
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="button button-secondary button-sm"
+                    disabled={extracting || savingDetail}
+                    onClick={() => void handleExtractSuggestion()}
+                  >
+                    {extracting ? "Extracting…" : "Extract details (optional AI)"}
+                  </button>
+                </div>
+              ) : null}
+
+              {extractFeedback ? (
+                <div className="form-error-banner" role="alert">
+                  <CircleAlertIcon size={17} aria-hidden="true" />
+                  <span>{extractFeedback}</span>
+                </div>
+              ) : null}
+
+              {unconfirmedSuggestion ? (
+                <div className="match-note warning" role="status">
+                  <TriangleAlertIcon size={16} aria-hidden="true" />
+                  <span>
+                    <strong>
+                      Unconfirmed AI suggestion — verify against the receipt before confirming.
+                    </strong>
+                    {suggestionNotes ? ` Note: ${suggestionNotes}` : ""}
+                  </span>
+                </div>
+              ) : null}
 
               <form className="ledger-form" onSubmit={handleConfirmSave} noValidate>
                 <div className="ledger-form-grid">

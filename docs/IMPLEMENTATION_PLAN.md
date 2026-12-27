@@ -38,11 +38,11 @@
 - [ ] OCR benchmark using consented, redacted local samples
 
 ## Milestone 4 — Optional OCR/AI assistance
-- Benchmark Tesseract.js on real-format but redacted sample receipts
-- Add extraction result schema and confidence/review UI
-- Add optional AI provider adapter behind a server-only interface
-- Timeouts, quotas, schema validation and no-AI fallback
-- Never allow model output to mark a payment verified
+- [ ] Benchmark Tesseract.js on real-format but redacted sample receipts
+- [x] Add extraction result schema and confidence/review UI (strict Zod schema + `needs_review` unconfirmed warning banner in `/receipts`)
+- [x] Add optional AI provider adapter behind a server-only interface (`src/lib/receipts/extractor.ts` OpenAI-compatible `/chat/completions`)
+- [x] Timeouts, quotas, schema validation and no-AI fallback (`15s` `AbortController`, 10 req/min rate limit, `503` unconfigured fallback, `422` PDF/invalid fallback, `'failed'` preservation)
+- [x] Never allow model output to mark a payment verified (`record_receipt_extraction_result` strictly rejects `'confirmed'` and never writes `transactions`)
 
 ## Milestone 5 — Provider integration (only if authorized)
 - Select provider based on official API documentation and merchant approval

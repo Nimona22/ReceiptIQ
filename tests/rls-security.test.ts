@@ -91,7 +91,7 @@ async function withDatabase(run: (db: PGlite) => Promise<void>): Promise<void> {
 
 async function asRole<T>(
   db: PGlite,
-  role: "anon" | "authenticated",
+  role: "anon" | "authenticated" | "service_role",
   userId: string | null,
   run: (tx: Transaction) => Promise<T>,
 ): Promise<T> {
@@ -118,6 +118,10 @@ function asAnon<T>(db: PGlite, run: (tx: Transaction) => Promise<T>): Promise<T>
 
 function asUser<T>(db: PGlite, userId: string, run: (tx: Transaction) => Promise<T>): Promise<T> {
   return asRole(db, "authenticated", userId, run);
+}
+
+function asServiceRole<T>(db: PGlite, run: (tx: Transaction) => Promise<T>): Promise<T> {
+  return asRole(db, "service_role", null, run);
 }
 
 async function seedProfile(db: PGlite, id: string, displayName: string): Promise<void> {
@@ -2295,6 +2299,181 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
           ]),
         ),
         /already been confirmed/i,
+      );
+    });
+  });
+
+  it("provider webhook verification: restricts access to service_role, enforces mismatches, replays idempotently, and audits atomically", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Alice");
+      const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
+      const request = await createPaymentRequest(db, USER_A, merchantA, {
+        description: "Provider verified order",
+        amountMinor: 25000,
+        currency: "ETB",
+      });
+      const sub = await submitAs(db, null, {
+        publicCode: request.public_code,
+        provider: "sandbox",
+        reference: "SBX-REF-001",
+        amountMinor: 25000,
+        currency: "ETB",
+      });
+
+      const payloadHash = "a".repeat(64);
+      const otherHash = "b".repeat(64);
+
+      // anon and authenticated have ZERO access to provider_webhook_events and the RPC.
+      await expectReject(
+        asAnon(db, (tx) => tx.query("select * from public.provider_webhook_events")),
+        /permission denied/i,
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) => tx.query("select * from public.provider_webhook_events")),
+        /permission denied/i,
+      );
+      await expectReject(
+        asAnon(db, (tx) =>
+          tx.query(
+            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-1', $1, 25000, 'ETB', 'settled', 'SBX-REF-001', $2)",
+            [sub.submission_id, payloadHash],
+          ),
+        ),
+        /permission denied/i,
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query(
+            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-1', $1, 25000, 'ETB', 'settled', 'SBX-REF-001', $2)",
+            [sub.submission_id, payloadHash],
+          ),
+        ),
+        /permission denied/i,
+      );
+
+      // Mismatched settlement_state, amount, or currency must fail closed.
+      await expectReject(
+        asServiceRole(db, (tx) =>
+          tx.query(
+            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-pend', $1, 25000, 'ETB', 'pending', 'SBX-REF-001', $2)",
+            [sub.submission_id, payloadHash],
+          ),
+        ),
+        /settlement state must be settled/i,
+      );
+      await expectReject(
+        asServiceRole(db, (tx) =>
+          tx.query(
+            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-amt', $1, 19999, 'ETB', 'settled', 'SBX-REF-001', $2)",
+            [sub.submission_id, payloadHash],
+          ),
+        ),
+        /amount does not match/i,
+      );
+      await expectReject(
+        asServiceRole(db, (tx) =>
+          tx.query(
+            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-curr', $1, 25000, 'USD', 'settled', 'SBX-REF-001', $2)",
+            [sub.submission_id, payloadHash],
+          ),
+        ),
+        /currency does not match/i,
+      );
+
+      // Valid service_role call marks submission & request verified, inserts
+      // income transaction (source = 'payment_provider'), event row, and audit.
+      const verified = await asServiceRole(db, (tx) =>
+        tx.query<{
+          submission_id: string;
+          status: string;
+          request_status: string;
+          transaction_id: string | null;
+          event_id: string;
+          idempotent_replay: boolean;
+        }>(
+          "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-ok-1', $1, 25000, 'etb', 'settled', 'SBX-REF-001', $2)",
+          [sub.submission_id, payloadHash],
+        ),
+      );
+      const vRow = verified.rows[0];
+      assert.ok(vRow);
+      assert.equal(vRow.status, "verified");
+      assert.equal(vRow.request_status, "verified");
+      assert.ok(vRow.transaction_id);
+      assert.equal(vRow.idempotent_replay, false);
+
+      const txRow = await db.query<{ source: string; transaction_type: string; amount_minor: string | number; currency: string }>(
+        "select source, transaction_type, amount_minor, btrim(currency::text) as currency from public.transactions where id = $1",
+        [vRow.transaction_id],
+      );
+      assert.deepEqual(txRow.rows[0], {
+        source: "payment_provider",
+        transaction_type: "income",
+        amount_minor: 25000,
+        currency: "ETB",
+      });
+
+      const auditRows = await db.query<{ action: string }>(
+        "select action from public.audit_events where entity_id = $1 and action = 'payment_submission.provider_verified'",
+        [sub.submission_id],
+      );
+      assert.equal(auditRows.rows.length, 1);
+
+      // Idempotent replay with same event_id + payload_hash returns existing
+      // result without duplicating transactions or audit events.
+      const replay = await asServiceRole(db, (tx) =>
+        tx.query<{
+          status: string;
+          transaction_id: string | null;
+          event_id: string;
+          idempotent_replay: boolean;
+        }>(
+          "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-ok-1', $1, 25000, 'ETB', 'settled', 'SBX-REF-001', $2)",
+          [sub.submission_id, payloadHash],
+        ),
+      );
+      assert.equal(replay.rows[0]?.status, "verified");
+      assert.equal(replay.rows[0]?.transaction_id, vRow.transaction_id);
+      assert.equal(replay.rows[0]?.event_id, vRow.event_id);
+      assert.equal(replay.rows[0]?.idempotent_replay, true);
+
+      const countsAfterReplay = await db.query<{ txs: string; events: string; audits: string }>(
+        `select
+           (select count(*) from public.transactions)::text as txs,
+           (select count(*) from public.provider_webhook_events)::text as events,
+           (select count(*) from public.audit_events where entity_id = $1 and action = 'payment_submission.provider_verified')::text as audits`,
+        [sub.submission_id],
+      );
+      assert.deepEqual(countsAfterReplay.rows[0], { txs: "1", events: "1", audits: "1" });
+
+      // Reusing the same event_id with a different payload hash fails closed.
+      await expectReject(
+        asServiceRole(db, (tx) =>
+          tx.query(
+            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-ok-1', $1, 25000, 'ETB', 'settled', 'SBX-REF-001', $2)",
+            [sub.submission_id, otherHash],
+          ),
+        ),
+        /different payload/i,
+      );
+
+      // A previously rejected submission cannot be silently flipped to verified.
+      const request2 = await createPaymentRequest(db, USER_A, merchantA, { amountMinor: 10000 });
+      const sub2 = await submitAs(db, null, {
+        publicCode: request2.public_code,
+        provider: "sandbox",
+        reference: "SBX-REF-002",
+        amountMinor: 10000,
+      });
+      await reviewAs(db, USER_A, sub2.submission_id, "rejected", "Not received");
+      await expectReject(
+        asServiceRole(db, (tx) =>
+          tx.query(
+            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-rej', $1, 10000, 'ETB', 'settled', 'SBX-REF-002', $2)",
+            [sub2.submission_id, payloadHash],
+          ),
+        ),
+        /not open for provider verification/i,
       );
     });
   });

@@ -118,6 +118,26 @@ const SAFE_VALIDATION_PATTERNS: ReadonlyArray<{ match: RegExp; message: string }
     match: /extraction status must be needs_review or failed/i,
     message: 'Extraction status must be "needs_review" or "failed".',
   },
+  {
+    match: /settlement state must be settled/i,
+    message: 'Only "settled" events can verify a payment.',
+  },
+  {
+    match: /provider amount does not match/i,
+    message: "Provider amount does not match the payment request.",
+  },
+  {
+    match: /provider currency does not match/i,
+    message: "Provider currency does not match the payment request.",
+  },
+  {
+    match: /provider event id is required/i,
+    message: "A valid provider event ID is required.",
+  },
+  {
+    match: /valid sha-256 payload hash/i,
+    message: "A valid payload hash is required.",
+  },
 ];
 
 const SAFE_CONFLICT_PATTERNS: ReadonlyArray<{ match: RegExp; message: string }> = [
@@ -137,6 +157,14 @@ const SAFE_CONFLICT_PATTERNS: ReadonlyArray<{ match: RegExp; message: string }> 
   {
     match: /already been confirmed/i,
     message: "This receipt has already been confirmed.",
+  },
+  {
+    match: /different payload/i,
+    message: "This webhook event ID was already processed with a different payload.",
+  },
+  {
+    match: /not open for provider verification/i,
+    message: "This payment is not open for provider verification.",
   },
 ];
 
