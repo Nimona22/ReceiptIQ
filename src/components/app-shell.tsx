@@ -5,7 +5,9 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/brand";
 import {
   ArrowUpRightIcon,
+  BanknoteIcon,
   BuildingIcon,
+  InboxIcon,
   LayoutDashboardIcon,
   ListChecksIcon,
   MenuIcon,
@@ -18,7 +20,7 @@ import {
 
 type AppShellProps = {
   children: ReactNode;
-  active: "dashboard" | "requests" | "review";
+  active: "dashboard" | "requests" | "review" | "transactions" | "receipts";
   title: string;
   description: ReactNode;
   action?: ReactNode;
@@ -39,6 +41,8 @@ const navigation: ReadonlyArray<{
   { href: "/", label: "Overview", key: "dashboard", icon: LayoutDashboardIcon },
   { href: "/requests", label: "Payment requests", key: "requests", icon: ReceiptTextIcon },
   { href: "/review", label: "Review queue", key: "review", icon: ListChecksIcon },
+  { href: "/transactions", label: "Transactions", key: "transactions", icon: BanknoteIcon },
+  { href: "/receipts", label: "Receipts", key: "receipts", icon: InboxIcon },
 ];
 
 function initialsForSidebar(name: string): string {

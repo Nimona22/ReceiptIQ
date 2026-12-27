@@ -198,6 +198,12 @@ export default async function WorkspacePage() {
             <Link className="button button-secondary" href="/review">
               Review queue
             </Link>
+            <Link className="button button-secondary" href="/transactions">
+              Transactions
+            </Link>
+            <Link className="button button-secondary" href="/receipts">
+              Receipts
+            </Link>
             <Link className="button button-secondary" href="/requests/new">
               New request
             </Link>

@@ -3,10 +3,14 @@ import { makeError } from "@/lib/payments/errors";
 import {
   jsonError,
   jsonServiceResult,
+  readJsonBody,
   requireAuthenticatedClient,
   searchParamsToObject,
 } from "@/lib/payments/http";
-import { listTransactionsForMerchant } from "@/lib/payments/service";
+import {
+  createManualTransactionForMerchant,
+  listTransactionsForMerchant,
+} from "@/lib/payments/service";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +28,27 @@ export async function GET(request: NextRequest) {
   } catch {
     return jsonError(
       makeError(500, "INTERNAL_ERROR", "We couldn't load transactions."),
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const auth = await requireAuthenticatedClient();
+    if (!auth.ok) return auth.response;
+
+    const bodyResult = await readJsonBody(request);
+    if (!bodyResult.ok) return jsonError(bodyResult.error);
+
+    const result = await createManualTransactionForMerchant(
+      auth.supabase,
+      auth.identity,
+      bodyResult.data,
+    );
+    return jsonServiceResult(result, 201);
+  } catch {
+    return jsonError(
+      makeError(500, "INTERNAL_ERROR", "We couldn't create this transaction."),
     );
   }
 }

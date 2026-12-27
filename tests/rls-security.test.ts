@@ -286,9 +286,6 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
 
       const policiesFor = (table: string) => policyRows.rows.filter((row) => row.tablename === table);
 
-      // Receipts stay completely closed to client roles in Phase 1B.
-      assert.equal(policiesFor("receipts").length, 0, "receipts must have no policies yet");
-
       const profilePolicies = policiesFor("profiles");
       assert.equal(profilePolicies.length, 3);
       for (const policy of profilePolicies) {
@@ -335,10 +332,16 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       assert.match(merchantUpdate?.with_check ?? "", /owner_user_id/i);
       assert.match(merchantUpdate?.with_check ?? "", /auth\.uid\(\)/);
 
-      // Financial-table policies: payment_requests has SELECT + INSERT;
-      // payment_submissions, transactions and audit_events have SELECT only.
+      // Financial-table policies: payment_requests and receipts have SELECT +
+      // INSERT; payment_submissions, transactions and audit_events have SELECT only.
       assert.deepEqual(
         policiesFor("payment_requests")
+          .map((policy) => policy.cmd)
+          .sort(),
+        ["INSERT", "SELECT"],
+      );
+      assert.deepEqual(
+        policiesFor("receipts")
           .map((policy) => policy.cmd)
           .sort(),
         ["INSERT", "SELECT"],
@@ -353,7 +356,7 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
 
       // Every financial policy targets authenticated only and scopes access
       // through merchants.owner_user_id = auth.uid().
-      for (const table of ["payment_requests", "payment_submissions", "transactions", "audit_events"] as const) {
+      for (const table of FINANCIAL_TABLES) {
         for (const policy of policiesFor(table)) {
           const roles = Array.isArray(policy.roles) ? policy.roles : [policy.roles];
           assert.ok(roles.includes("authenticated"), `${policy.policyname} should target authenticated`);
@@ -401,6 +404,7 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         { table_name: "audit_events", privilege: "SELECT" },
         { table_name: "payment_requests", privilege: "SELECT" },
         { table_name: "payment_submissions", privilege: "SELECT" },
+        { table_name: "receipts", privilege: "SELECT" },
         { table_name: "transactions", privilege: "SELECT" },
       ]);
 
@@ -424,33 +428,66 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         can_insert_merchant_id: true,
       });
 
+      // Receipt inserts cannot choose extraction_status directly.
+      const receiptColumnPrivileges = await db.query<{
+        can_insert_status: boolean;
+        can_insert_merchant_id: boolean;
+        can_insert_owner_user_id: boolean;
+        can_insert_storage_path: boolean;
+      }>(
+        `select
+           has_column_privilege('authenticated', 'public.receipts', 'extraction_status', 'INSERT') as can_insert_status,
+           has_column_privilege('authenticated', 'public.receipts', 'merchant_id', 'INSERT') as can_insert_merchant_id,
+           has_column_privilege('authenticated', 'public.receipts', 'owner_user_id', 'INSERT') as can_insert_owner_user_id,
+           has_column_privilege('authenticated', 'public.receipts', 'storage_object_path', 'INSERT') as can_insert_storage_path`,
+      );
+      assert.deepEqual(receiptColumnPrivileges.rows[0], {
+        can_insert_status: false,
+        can_insert_merchant_id: true,
+        can_insert_owner_user_id: true,
+        can_insert_storage_path: true,
+      });
+
       // Function execution privileges: public lookup/submission for both
-      // roles, merchant review for authenticated only.
+      // roles; merchant review, manual transactions, and receipt confirmation
+      // for authenticated only.
       const functionPrivileges = await db.query<{
         anon_lookup: boolean;
         anon_submit: boolean;
         anon_review: boolean;
+        anon_manual_tx: boolean;
+        anon_confirm_receipt: boolean;
         auth_lookup: boolean;
         auth_submit: boolean;
         auth_review: boolean;
+        auth_manual_tx: boolean;
+        auth_confirm_receipt: boolean;
         old_submit_exists: boolean;
       }>(
         `select
            has_function_privilege('anon', 'public.get_public_payment_request(text)', 'EXECUTE') as anon_lookup,
            has_function_privilege('anon', 'public.submit_payment_reference(text,text,text,bigint,text,text,text)', 'EXECUTE') as anon_submit,
            has_function_privilege('anon', 'public.review_payment_submission(uuid,text,text)', 'EXECUTE') as anon_review,
+           has_function_privilege('anon', 'public.create_manual_transaction(text,text,bigint,text,text,timestamptz)', 'EXECUTE') as anon_manual_tx,
+           has_function_privilege('anon', 'public.confirm_receipt_fields(uuid,text,date,bigint,text)', 'EXECUTE') as anon_confirm_receipt,
            has_function_privilege('authenticated', 'public.get_public_payment_request(text)', 'EXECUTE') as auth_lookup,
            has_function_privilege('authenticated', 'public.submit_payment_reference(text,text,text,bigint,text,text,text)', 'EXECUTE') as auth_submit,
            has_function_privilege('authenticated', 'public.review_payment_submission(uuid,text,text)', 'EXECUTE') as auth_review,
+           has_function_privilege('authenticated', 'public.create_manual_transaction(text,text,bigint,text,text,timestamptz)', 'EXECUTE') as auth_manual_tx,
+           has_function_privilege('authenticated', 'public.confirm_receipt_fields(uuid,text,date,bigint,text)', 'EXECUTE') as auth_confirm_receipt,
            (to_regprocedure('public.submit_payment_reference(text,text,text,bigint,text,text)') is not null) as old_submit_exists`,
       );
       assert.deepEqual(functionPrivileges.rows[0], {
         anon_lookup: true,
         anon_submit: true,
         anon_review: false,
+        anon_manual_tx: false,
+        anon_confirm_receipt: false,
         auth_lookup: true,
         auth_submit: true,
         auth_review: true,
+        auth_manual_tx: true,
+        auth_confirm_receipt: true,
         old_submit_exists: false,
       });
     });
@@ -816,24 +853,28 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         );
       }
 
-      // receipts remain completely closed to authenticated clients.
-      await expectReject(
-        asUser(db, USER_A, (tx) => tx.query("select * from public.receipts limit 1")),
-        /permission denied/i,
-      );
-      await expectReject(
-        asUser(db, USER_A, (tx) =>
-          tx.query("insert into public.receipts (owner_user_id, storage_object_path) values ($1, 'x')", [USER_A]),
-        ),
-        /permission denied/i,
-      );
-
       // Granted SELECTs are readable but RLS hides every row for a user who
       // owns no merchant data.
-      for (const table of ["payment_requests", "payment_submissions", "transactions", "audit_events"] as const) {
+      for (const table of FINANCIAL_TABLES) {
         const result = await asUser(db, USER_A, (tx) => tx.query(`select * from public.${table}`));
         assert.equal(result.rows.length, 0, `${table} should expose no rows to an unrelated user`);
       }
+
+      // anon cannot call the Milestone 3A authenticated RPCs.
+      await expectReject(
+        asAnon(db, (tx) =>
+          tx.query("select * from public.create_manual_transaction('income', 'Test', 100, 'ETB', null, null)"),
+        ),
+        /permission denied/i,
+      );
+      await expectReject(
+        asAnon(db, (tx) =>
+          tx.query("select * from public.confirm_receipt_fields($1, 'Shop', '2026-01-01', 100, 'ETB')", [
+            "00000000-0000-4000-8000-000000000000",
+          ]),
+        ),
+        /permission denied/i,
+      );
     });
   });
 
@@ -1776,6 +1817,331 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
           idempotencyKey: "a".repeat(129),
         }),
         /idempotency key is too long/i,
+      );
+    });
+  });
+
+  it("receipts: enforces cross-merchant isolation, column-level insert rules, and direct-write denial", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Alice");
+      await seedProfile(db, USER_B, "Bob");
+      await seedProfile(db, USER_C, "Carol");
+      const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
+      const merchantB = await seedMerchant(db, USER_B, "Bob Shop");
+
+      const recA = await asUser(db, USER_A, (tx) =>
+        tx.query<{ id: string; extraction_status: string }>(
+          `insert into public.receipts (merchant_id, owner_user_id, storage_object_path, merchant_label)
+           values ($1, $2, $3, $4)
+           returning id, extraction_status`,
+          [merchantA, USER_A, `receipts/${merchantA}/a1.png`, "Stationery Shop"],
+        ),
+      );
+      assert.equal(recA.rows[0]?.extraction_status, "not_started");
+      const receiptAId = recA.rows[0]?.id;
+      assert.ok(receiptAId);
+
+      const recB = await asUser(db, USER_B, (tx) =>
+        tx.query<{ id: string }>(
+          `insert into public.receipts (merchant_id, owner_user_id, storage_object_path)
+           values ($1, $2, $3)
+           returning id`,
+          [merchantB, USER_B, `receipts/${merchantB}/b1.pdf`],
+        ),
+      );
+      const receiptBId = recB.rows[0]?.id;
+      assert.ok(receiptBId);
+
+      // Cannot spoof another merchant or owner_user_id.
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query(
+            `insert into public.receipts (merchant_id, owner_user_id, storage_object_path)
+             values ($1, $2, 'receipts/spoof.png')`,
+            [merchantB, USER_A],
+          ),
+        ),
+        /row-level security/i,
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query(
+            `insert into public.receipts (merchant_id, owner_user_id, storage_object_path)
+             values ($1, $2, 'receipts/spoof.png')`,
+            [merchantA, USER_B],
+          ),
+        ),
+        /row-level security/i,
+      );
+
+      // Cannot set extraction_status directly.
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query(
+            `insert into public.receipts (merchant_id, owner_user_id, storage_object_path, extraction_status)
+             values ($1, $2, 'receipts/bad.png', 'confirmed')`,
+            [merchantA, USER_A],
+          ),
+        ),
+        /permission denied/i,
+      );
+
+      // Rejects traversal paths and non-positive totals.
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query(
+            `insert into public.receipts (merchant_id, owner_user_id, storage_object_path)
+             values ($1, $2, '../escape.png')`,
+            [merchantA, USER_A],
+          ),
+        ),
+        /check constraint|storage_object_path/i,
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query(
+            `insert into public.receipts (merchant_id, owner_user_id, storage_object_path, total_minor, currency)
+             values ($1, $2, $3, 0, 'ETB')`,
+            [merchantA, USER_A, `receipts/${merchantA}/zero.png`],
+          ),
+        ),
+        /check constraint|total_minor/i,
+      );
+
+      // Cross-merchant SELECT isolation.
+      const listA = await asUser(db, USER_A, (tx) =>
+        tx.query<{ id: string }>("select id from public.receipts"),
+      );
+      assert.deepEqual(listA.rows.map((r) => r.id), [receiptAId]);
+
+      const crossRead = await asUser(db, USER_A, (tx) =>
+        tx.query("select id from public.receipts where id = $1", [receiptBId]),
+      );
+      assert.equal(crossRead.rows.length, 0);
+
+      const customerList = await asUser(db, USER_C, (tx) =>
+        tx.query("select id from public.receipts"),
+      );
+      assert.equal(customerList.rows.length, 0);
+
+      // Direct UPDATE/DELETE are denied.
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query("update public.receipts set merchant_label = 'X' where id = $1", [receiptAId]),
+        ),
+        /permission denied/i,
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) => tx.query("delete from public.receipts where id = $1", [receiptAId])),
+        /permission denied/i,
+      );
+    });
+  });
+
+  it("create_manual_transaction: enforces ownership, validation, source=manual, and atomic audit", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Alice");
+      await seedProfile(db, USER_B, "Bob");
+      await seedProfile(db, USER_C, "Carol");
+      const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
+      await seedMerchant(db, USER_B, "Bob Shop");
+
+      // User without a merchant workspace is rejected.
+      await expectReject(
+        asUser(db, USER_C, (tx) =>
+          tx.query("select * from public.create_manual_transaction('income', 'No shop', 1000, 'ETB', null, null)"),
+        ),
+        /not authorized/i,
+      );
+
+      // Input validation.
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query("select * from public.create_manual_transaction('transfer', 'Bad', 1000, 'ETB', null, null)"),
+        ),
+        /transaction type must be income or expense/i,
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query("select * from public.create_manual_transaction('income', '   ', 1000, 'ETB', null, null)"),
+        ),
+        /description is required/i,
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query("select * from public.create_manual_transaction('expense', 'Zero', 0, 'ETB', null, null)"),
+        ),
+        /greater than zero/i,
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query("select * from public.create_manual_transaction('expense', 'Bad curr', 500, 'ET', null, null)"),
+        ),
+        /3-letter uppercase/i,
+      );
+
+      // Valid manual expense creation.
+      const created = await asUser(db, USER_A, (tx) =>
+        tx.query<{
+          id: string;
+          merchant_id: string;
+          owner_user_id: string;
+          transaction_type: string;
+          description: string;
+          category: string | null;
+          amount_minor: string | number;
+          currency: string;
+          source: string;
+        }>(
+          "select * from public.create_manual_transaction('expense', '  Paper cups  ', 4500, 'etb', '  Supplies  ', '2026-05-01T10:00:00Z')",
+        ),
+      );
+      const txRow = created.rows[0];
+      assert.ok(txRow);
+      assert.equal(txRow.merchant_id, merchantA);
+      assert.equal(txRow.owner_user_id, USER_A);
+      assert.equal(txRow.transaction_type, "expense");
+      assert.equal(txRow.description, "Paper cups");
+      assert.equal(txRow.category, "Supplies");
+      assert.equal(Number(txRow.amount_minor), 4500);
+      assert.equal(txRow.currency, "ETB");
+      assert.equal(txRow.source, "manual");
+
+      // Audit event created atomically.
+      const audits = await db.query<{ action: string; entity_type: string; merchant_id: string }>(
+        "select action, entity_type, merchant_id from public.audit_events where entity_id = $1",
+        [txRow.id],
+      );
+      assert.equal(audits.rows.length, 1);
+      assert.deepEqual(audits.rows[0], {
+        action: "transaction.manual_created",
+        entity_type: "transaction",
+        merchant_id: merchantA,
+      });
+
+      // Merchant B cannot see Merchant A's transaction.
+      const visibleToB = await asUser(db, USER_B, (tx) =>
+        tx.query("select id from public.transactions where id = $1", [txRow.id]),
+      );
+      assert.equal(visibleToB.rows.length, 0);
+
+      // Atomicity: audit failure rolls back transaction insert.
+      await db.exec(`
+        create or replace function public.test_fail_tx_audit()
+        returns trigger language plpgsql as $$
+        begin raise exception 'simulated audit failure' using errcode = 'P0001'; end;
+        $$;
+        create trigger test_fail_tx_audit
+        before insert on public.audit_events
+        for each row execute function public.test_fail_tx_audit();
+      `);
+      try {
+        await expectReject(
+          asUser(db, USER_A, (tx) =>
+            tx.query("select * from public.create_manual_transaction('income', 'Rollback me', 9000, 'ETB', null, null)"),
+          ),
+          /simulated audit failure/i,
+        );
+      } finally {
+        await db.exec(
+          "drop trigger if exists test_fail_tx_audit on public.audit_events; drop function if exists public.test_fail_tx_audit();",
+        );
+      }
+      const txCount = await db.query<{ count: string }>("select count(*)::text as count from public.transactions");
+      assert.equal(txCount.rows[0]?.count, "1");
+    });
+  });
+
+  it("confirm_receipt_fields: enforces ownership, status transitions, validation, and atomic audit", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Alice");
+      await seedProfile(db, USER_B, "Bob");
+      const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
+      await seedMerchant(db, USER_B, "Bob Shop");
+
+      const recRes = await asUser(db, USER_A, (tx) =>
+        tx.query<{ id: string }>(
+          `insert into public.receipts (merchant_id, owner_user_id, storage_object_path)
+           values ($1, $2, $3) returning id`,
+          [merchantA, USER_A, `receipts/${merchantA}/r1.jpg`],
+        ),
+      );
+      const receiptId = recRes.rows[0]?.id;
+      assert.ok(receiptId);
+
+      // Merchant B cannot update Merchant A's receipt.
+      await expectReject(
+        asUser(db, USER_B, (tx) =>
+          tx.query("select * from public.confirm_receipt_fields($1, 'Hacked', '2026-05-01', 1000, 'ETB')", [
+            receiptId,
+          ]),
+        ),
+        /not authorized/i,
+      );
+
+      // Missing receipt -> not found.
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query("select * from public.confirm_receipt_fields($1, 'Shop', '2026-05-01', 1000, 'ETB')", [
+            "00000000-0000-4000-8000-000000000000",
+          ]),
+        ),
+        /receipt not found/i,
+      );
+
+      // Validation errors.
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query("select * from public.confirm_receipt_fields($1, 'Shop', '2026-05-01', 0, 'ETB')", [
+            receiptId,
+          ]),
+        ),
+        /greater than zero/i,
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query("select * from public.confirm_receipt_fields($1, 'Shop', '2026-05-01', 1500, null)", [
+            receiptId,
+          ]),
+        ),
+        /currency is required/i,
+      );
+
+      // Incomplete fields -> needs_review.
+      const partial = await asUser(db, USER_A, (tx) =>
+        tx.query<{ extraction_status: string; merchant_label: string | null }>(
+          "select * from public.confirm_receipt_fields($1, '  Corner Mart  ', null, null, null)",
+          [receiptId],
+        ),
+      );
+      assert.equal(partial.rows[0]?.extraction_status, "needs_review");
+      assert.equal(partial.rows[0]?.merchant_label, "Corner Mart");
+
+      // Complete fields -> confirmed.
+      const confirmed = await asUser(db, USER_A, (tx) =>
+        tx.query<{
+          extraction_status: string;
+          merchant_label: string | null;
+          total_minor: string | number | null;
+          currency: string | null;
+        }>(
+          "select * from public.confirm_receipt_fields($1, 'Corner Mart', '2026-05-12', 12345, 'etb')",
+          [receiptId],
+        ),
+      );
+      assert.equal(confirmed.rows[0]?.extraction_status, "confirmed");
+      assert.equal(confirmed.rows[0]?.merchant_label, "Corner Mart");
+      assert.equal(Number(confirmed.rows[0]?.total_minor), 12345);
+      assert.equal(confirmed.rows[0]?.currency, "ETB");
+
+      // Two audit events written (updated then confirmed).
+      const audits = await db.query<{ action: string }>(
+        "select action from public.audit_events where entity_id = $1 order by created_at",
+        [receiptId],
+      );
+      assert.deepEqual(
+        audits.rows.map((r) => r.action),
+        ["receipt.fields_updated", "receipt.fields_confirmed"],
       );
     });
   });
