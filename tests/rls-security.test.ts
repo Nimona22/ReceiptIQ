@@ -260,6 +260,12 @@ type PolicyRow = {
 };
 
 describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)", () => {
+  it("preserves merchant isolation and exact income through evidence and review retries", async () => {
+    await withDatabase(async (db) => {
+      await db.exec(fs.readFileSync("supabase/tests/payment-integrity.sql", "utf8"));
+    });
+  });
+
   it("enables RLS everywhere and applies least-privilege financial policies and grants", async () => {
     await withDatabase(async (db) => {
       const tables = [

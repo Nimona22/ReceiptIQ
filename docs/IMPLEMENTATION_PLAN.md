@@ -31,11 +31,11 @@
 - [ ] Add dispute handling and shared multi-instance rate-limit store before production
 
 ## Milestone 3 — Receipts and transactions
-- Receipt list/detail/edit
-- Manual transaction entry
-- Deterministic summaries and filtering
-- Integer minor-unit money handling
-- OCR benchmark using consented, redacted local samples
+- [x] Receipt list/detail/edit (`0006` RLS + private `receipt-uploads` bucket + `/receipts` UI with on-demand signed preview and field confirmation)
+- [x] Manual transaction entry (`POST /api/transactions` RPC + `/transactions` UI form)
+- [x] Deterministic summaries and filtering (`GET /api/reports/summary` + `GET /api/transactions` filters by type, source, search, and date range)
+- [x] Integer minor-unit money handling
+- [ ] OCR benchmark using consented, redacted local samples
 
 ## Milestone 4 — Optional OCR/AI assistance
 - Benchmark Tesseract.js on real-format but redacted sample receipts
