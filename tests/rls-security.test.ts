@@ -264,7 +264,7 @@ describe("ReceiptIQ Phase 1A database security (real Postgres RLS via PGlite)", 
       assert.equal(inserted.rows[0]?.id, USER_A);
       assert.equal(inserted.rows[0]?.role, "customer");
 
-      // Idempotent upsert used by the server action: repeating it updates one row.
+      // PostgreSQL permits conflict updates when only the granted mutable columns are assigned.
       for (const displayName of ["Alice", "Alice Updated"]) {
         const upsert = await asUser(db, USER_A, (tx) =>
           tx.query<{ id: string; display_name: string; role: string }>(
