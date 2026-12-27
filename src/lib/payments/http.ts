@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getVerifiedIdentity, type VerifiedIdentity } from "@/lib/auth/flows";
+import { createAdminSupabaseClient, isSupabaseAdminConfigured } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import type { Database } from "@/lib/supabase/database.types";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -109,6 +110,31 @@ export async function createPublicSupabaseClient(): Promise<
       ok: false,
       response: jsonError(
         makeError(500, "INTERNAL_ERROR", "We couldn't connect to the payment service."),
+      ),
+    };
+  }
+}
+
+export function createStorageAdminClient():
+  | { ok: true; supabase: SupabaseClient<Database> }
+  | { ok: false; response: NextResponse } {
+  if (!isSupabaseAdminConfigured()) {
+    return {
+      ok: false,
+      response: jsonError(
+        makeError(503, "SERVICE_UNAVAILABLE", "Evidence storage is not configured yet."),
+      ),
+    };
+  }
+
+  try {
+    const supabase = createAdminSupabaseClient();
+    return { ok: true, supabase };
+  } catch {
+    return {
+      ok: false,
+      response: jsonError(
+        makeError(500, "INTERNAL_ERROR", "We couldn't connect to evidence storage."),
       ),
     };
   }

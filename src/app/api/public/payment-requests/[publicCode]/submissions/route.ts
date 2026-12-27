@@ -32,10 +32,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
     if (!clientResult.ok) return clientResult.response;
 
     const { publicCode } = await context.params;
+    const idempotencyKey = request.headers.get("idempotency-key");
     const result = await submitPublicPaymentReference(
       clientResult.supabase,
       publicCode,
       bodyResult.data,
+      idempotencyKey,
     );
     return jsonServiceResult(result, 201, rateLimit.headers);
   } catch {

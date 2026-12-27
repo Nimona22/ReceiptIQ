@@ -182,20 +182,34 @@ async function submitAs(
     amountMinor: number;
     currency?: string | null;
     evidence?: string | null;
+    idempotencyKey?: string | null;
   },
 ): Promise<SubmitResult> {
   const run = (tx: Transaction) =>
-    tx.query<SubmitResult>(
-      "select * from public.submit_payment_reference($1, $2, $3, $4, $5, $6)",
-      [
-        params.publicCode,
-        params.provider,
-        params.reference,
-        params.amountMinor,
-        params.currency ?? null,
-        params.evidence ?? null,
-      ],
-    );
+    params.idempotencyKey === undefined
+      ? tx.query<SubmitResult>(
+          "select * from public.submit_payment_reference($1, $2, $3, $4, $5, $6)",
+          [
+            params.publicCode,
+            params.provider,
+            params.reference,
+            params.amountMinor,
+            params.currency ?? null,
+            params.evidence ?? null,
+          ],
+        )
+      : tx.query<SubmitResult>(
+          "select * from public.submit_payment_reference($1, $2, $3, $4, $5, $6, $7)",
+          [
+            params.publicCode,
+            params.provider,
+            params.reference,
+            params.amountMinor,
+            params.currency ?? null,
+            params.evidence ?? null,
+            params.idempotencyKey,
+          ],
+        );
   const result = userId === null ? await asAnon(db, run) : await asUser(db, userId, run);
   const row = result.rows[0];
   assert.ok(row, "submit_payment_reference should return a row");
@@ -419,14 +433,16 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         auth_lookup: boolean;
         auth_submit: boolean;
         auth_review: boolean;
+        old_submit_exists: boolean;
       }>(
         `select
            has_function_privilege('anon', 'public.get_public_payment_request(text)', 'EXECUTE') as anon_lookup,
-           has_function_privilege('anon', 'public.submit_payment_reference(text,text,text,bigint,text,text)', 'EXECUTE') as anon_submit,
+           has_function_privilege('anon', 'public.submit_payment_reference(text,text,text,bigint,text,text,text)', 'EXECUTE') as anon_submit,
            has_function_privilege('anon', 'public.review_payment_submission(uuid,text,text)', 'EXECUTE') as anon_review,
            has_function_privilege('authenticated', 'public.get_public_payment_request(text)', 'EXECUTE') as auth_lookup,
-           has_function_privilege('authenticated', 'public.submit_payment_reference(text,text,text,bigint,text,text)', 'EXECUTE') as auth_submit,
-           has_function_privilege('authenticated', 'public.review_payment_submission(uuid,text,text)', 'EXECUTE') as auth_review`,
+           has_function_privilege('authenticated', 'public.submit_payment_reference(text,text,text,bigint,text,text,text)', 'EXECUTE') as auth_submit,
+           has_function_privilege('authenticated', 'public.review_payment_submission(uuid,text,text)', 'EXECUTE') as auth_review,
+           (to_regprocedure('public.submit_payment_reference(text,text,text,bigint,text,text)') is not null) as old_submit_exists`,
       );
       assert.deepEqual(functionPrivileges.rows[0], {
         anon_lookup: true,
@@ -435,6 +451,7 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         auth_lookup: true,
         auth_submit: true,
         auth_review: true,
+        old_submit_exists: false,
       });
     });
   });
@@ -1634,6 +1651,132 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       const retry = await reviewAs(db, USER_A, sub4.submission_id, "manually_confirmed");
       assert.equal(retry.status, "manually_confirmed");
       assert.ok(retry.transaction_id);
+    });
+  });
+
+  it("submission idempotency returns existing submission on retry and isolates across requests", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Alice");
+      await seedProfile(db, USER_B, "Bob");
+      const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
+      const merchantB = await seedMerchant(db, USER_B, "Bob Shop");
+
+      const requestA = await createPaymentRequest(db, USER_A, merchantA, {
+        description: "Order A",
+        amountMinor: 12500,
+      });
+      const requestB = await createPaymentRequest(db, USER_B, merchantB, {
+        description: "Order B",
+        amountMinor: 9900,
+      });
+
+      // First submission with an idempotency key creates a pending_review row.
+      const first = await submitAs(db, null, {
+        publicCode: requestA.public_code,
+        provider: "telebirr",
+        reference: "IDEMP-001",
+        amountMinor: 12500,
+        currency: "ETB",
+        evidence: `requests/${requestA.public_code}/11111111-1111-4111-8111-111111111111.png`,
+        idempotencyKey: "  retry-key-001  ",
+      });
+      assert.equal(first.status, "pending_review");
+
+      const stored = await db.query<{ idempotency_key: string | null }>(
+        "select idempotency_key from public.payment_submissions where id = $1",
+        [first.submission_id],
+      );
+      assert.equal(stored.rows[0]?.idempotency_key, "retry-key-001");
+
+      // Idempotent retry on the same request returns the exact same submission
+      // without creating duplicate submissions or duplicate audit events.
+      const retry = await submitAs(db, null, {
+        publicCode: requestA.public_code,
+        provider: "telebirr",
+        reference: "IDEMP-001",
+        amountMinor: 12500,
+        currency: "ETB",
+        idempotencyKey: "retry-key-001",
+      });
+      assert.equal(retry.submission_id, first.submission_id);
+      assert.equal(retry.status, "pending_review");
+
+      const countsAfterRetry = await db.query<{ submissions: string; audits: string }>(
+        `select
+           (select count(*) from public.payment_submissions where payment_request_id = $1)::text as submissions,
+           (select count(*) from public.audit_events where entity_id = $2)::text as audits`,
+        [requestA.id, first.submission_id],
+      );
+      assert.deepEqual(countsAfterRetry.rows[0], { submissions: "1", audits: "1" });
+
+      // Cross-request isolation: reusing the exact same idempotency key on a
+      // different payment request creates a distinct submission for Request B
+      // and never returns Request A's submission.
+      const second = await submitAs(db, null, {
+        publicCode: requestB.public_code,
+        provider: "telebirr",
+        reference: "IDEMP-002",
+        amountMinor: 9900,
+        currency: "ETB",
+        idempotencyKey: "retry-key-001",
+      });
+      assert.notEqual(second.submission_id, first.submission_id);
+      assert.equal(second.status, "pending_review");
+
+      const secondStored = await db.query<{ payment_request_id: string; idempotency_key: string | null }>(
+        "select payment_request_id, idempotency_key from public.payment_submissions where id = $1",
+        [second.submission_id],
+      );
+      assert.equal(secondStored.rows[0]?.payment_request_id, requestB.id);
+      assert.equal(secondStored.rows[0]?.idempotency_key, "retry-key-001");
+
+      // After Request A is manually confirmed, retrying with the same
+      // idempotency key still returns the existing submission with its real status.
+      await reviewAs(db, USER_A, first.submission_id, "manually_confirmed");
+      const retryAfterReview = await submitAs(db, null, {
+        publicCode: requestA.public_code,
+        provider: "telebirr",
+        reference: "IDEMP-001",
+        amountMinor: 12500,
+        idempotencyKey: "retry-key-001",
+      });
+      assert.equal(retryAfterReview.submission_id, first.submission_id);
+      assert.equal(retryAfterReview.status, "manually_confirmed");
+
+      // Direct duplicate insert of (payment_request_id, idempotency_key) is
+      // rejected by the partial unique index.
+      await expectReject(
+        db.query(
+          `insert into public.payment_submissions
+             (payment_request_id, provider_name, transaction_reference, submitted_amount_minor, currency, status, idempotency_key)
+           values ($1, 'telebirr', 'IDEMP-DB-DUP', 12500, 'ETB', 'pending_review', 'retry-key-001')`,
+          [requestA.id],
+        ),
+        /duplicate key|unique constraint/i,
+      );
+
+      // Invalid idempotency keys are rejected at the function boundary.
+      const requestC = await createPaymentRequest(db, USER_A, merchantA, { amountMinor: 5000 });
+      await expectReject(
+        submitAs(db, null, {
+          publicCode: requestC.public_code,
+          provider: "telebirr",
+          reference: "IDEMP-BAD-1",
+          amountMinor: 5000,
+          idempotencyKey: "bad key with spaces",
+        }),
+        /invalid idempotency key/i,
+      );
+      await expectReject(
+        submitAs(db, null, {
+          publicCode: requestC.public_code,
+          provider: "telebirr",
+          reference: "IDEMP-BAD-2",
+          amountMinor: 5000,
+          idempotencyKey: "a".repeat(129),
+        }),
+        /idempotency key is too long/i,
+      );
     });
   });
 });

@@ -24,7 +24,7 @@ export type DbErrorLike = {
   message?: string | null;
 } | null | undefined;
 
-export type WorkflowContext = "submission" | "review" | "public_lookup";
+export type WorkflowContext = "submission" | "review" | "public_lookup" | "transaction" | "receipt";
 
 export function makeError(
   status: ServiceError["status"],
@@ -57,6 +57,11 @@ const SAFE_VALIDATION_PATTERNS: ReadonlyArray<{ match: RegExp; message: string }
   },
   { match: /submitted amount must be greater than zero/i, message: "Submitted amount must be greater than zero." },
   { match: /invalid evidence object path/i, message: "Invalid evidence object path." },
+  { match: /invalid idempotency key/i, message: "Invalid Idempotency-Key header." },
+  {
+    match: /idempotency key is too long/i,
+    message: "Idempotency-Key must be 128 characters or fewer.",
+  },
   { match: /payment request has expired/i, message: "This payment request has expired." },
   {
     match: /submitted currency does not match/i,
@@ -77,6 +82,37 @@ const SAFE_VALIDATION_PATTERNS: ReadonlyArray<{ match: RegExp; message: string }
     message: "Review reason must be 300 characters or fewer.",
   },
   { match: /submission id is required/i, message: "A valid submission ID is required." },
+  {
+    match: /transaction type must be income or expense/i,
+    message: 'Transaction type must be "income" or "expense".',
+  },
+  { match: /description is required/i, message: "Description is required." },
+  {
+    match: /description must be 200 characters/i,
+    message: "Description must be 200 characters or fewer.",
+  },
+  { match: /amount must be greater than zero/i, message: "Amount must be greater than zero." },
+  {
+    match: /currency must be a 3-letter/i,
+    message: "Currency must be a 3-letter uppercase ISO code.",
+  },
+  {
+    match: /currency is required when total/i,
+    message: "Currency is required when a total amount is provided.",
+  },
+  {
+    match: /category must be 80 characters/i,
+    message: "Category must be 80 characters or fewer.",
+  },
+  { match: /receipt id is required/i, message: "A valid receipt ID is required." },
+  {
+    match: /merchant label must be 160 characters/i,
+    message: "Merchant label must be 160 characters or fewer.",
+  },
+  {
+    match: /total amount must be greater than zero/i,
+    message: "Total amount must be greater than zero.",
+  },
 ];
 
 const SAFE_CONFLICT_PATTERNS: ReadonlyArray<{ match: RegExp; message: string }> = [
@@ -135,7 +171,13 @@ export function mapWorkflowRpcError(error: DbErrorLike, context: WorkflowContext
 
   if (code === "P0002") {
     const notFoundMessage =
-      context === "review" ? "Payment submission not found." : "Payment request not found.";
+      context === "review"
+        ? "Payment submission not found."
+        : context === "receipt"
+          ? "Receipt not found."
+          : context === "transaction"
+            ? "Transaction not found."
+            : "Payment request not found.";
     return makeError(404, "NOT_FOUND", notFoundMessage);
   }
 

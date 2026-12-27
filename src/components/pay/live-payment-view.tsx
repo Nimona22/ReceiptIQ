@@ -1,7 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { type FormEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Brand, Engraving } from "@/components/brand";
 import {
   ArrowRightIcon,
@@ -11,10 +19,12 @@ import {
   CircleAlertIcon,
   ClockIcon,
   LockIcon,
+  ReceiptTextIcon,
   SearchIcon,
   ShieldCheckIcon,
   UserCheckIcon,
   XCircleIcon,
+  XIcon,
   type IconComponent,
 } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
@@ -26,15 +36,60 @@ import {
   getEffectiveStatus,
   parseDecimalToMinorUnits,
 } from "@/lib/payments/format";
-import type { PublicPaymentRequestDTO } from "@/lib/payments/service";
+import type { EvidenceUploadUrlDTO, PublicPaymentRequestDTO } from "@/lib/payments/service";
+import {
+  ALLOWED_EVIDENCE_CONTENT_TYPES,
+  MAX_EVIDENCE_FILE_SIZE_BYTES,
+  type AllowedEvidenceContentType,
+} from "@/lib/payments/validation";
 
-type PayFieldKey = "reference" | "amount";
+type PayFieldKey = "reference" | "amount" | "evidence";
 type PayFieldErrors = Partial<Record<PayFieldKey, string>>;
+type SubmitStage = "idle" | "uploading" | "submitting";
 
 const PAY_FIELD_LABELS: Record<PayFieldKey, string> = {
   reference: "Transaction reference",
   amount: "Amount paid",
+  evidence: "Payment evidence",
 };
+
+const ACCEPT_EVIDENCE_TYPES = ALLOWED_EVIDENCE_CONTENT_TYPES.join(",");
+const ALLOWED_MIME_SET = new Set<string>(ALLOWED_EVIDENCE_CONTENT_TYPES);
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function generateIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `req-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function validateEvidenceFile(file: File):
+  | { ok: true; contentType: AllowedEvidenceContentType }
+  | { ok: false; message: string } {
+  const normalizedType = file.type.trim().toLowerCase();
+  if (!ALLOWED_MIME_SET.has(normalizedType)) {
+    return {
+      ok: false,
+      message: "Only JPEG, PNG, WebP images and PDF files are allowed.",
+    };
+  }
+  if (file.size <= 0) {
+    return { ok: false, message: "The selected file is empty." };
+  }
+  if (file.size > MAX_EVIDENCE_FILE_SIZE_BYTES) {
+    return {
+      ok: false,
+      message: "Evidence file must be 5 MB (5,242,880 bytes) or smaller.",
+    };
+  }
+  return { ok: true, contentType: normalizedType as AllowedEvidenceContentType };
+}
 
 function PayFrame({ children }: { children: ReactNode }) {
   return (
@@ -99,18 +154,27 @@ export function LivePaymentView({ code }: { code: string }) {
   const [providerName, setProviderName] = useState("Telebirr");
   const [reference, setReference] = useState("");
   const [amount, setAmount] = useState("");
+  const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
+  const [evidenceType, setEvidenceType] = useState<AllowedEvidenceContentType | null>(null);
   const [errors, setErrors] = useState<PayFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitStage, setSubmitStage] = useState<SubmitStage>("idle");
   const [submittedMinor, setSubmittedMinor] = useState<number | null>(null);
   const [submittedMessage, setSubmittedMessage] = useState<string | null>(null);
+  const [submittedWithEvidence, setSubmittedWithEvidence] = useState(false);
 
+  const submitting = submitStage !== "idle";
+
+  const idempotencyKeyRef = useRef<string | null>(null);
+  const uploadedEvidenceRef = useRef<{ file: File; objectPath: string } | null>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const referenceRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
+  const evidenceRef = useRef<HTMLInputElement>(null);
   const fieldRefs: Record<PayFieldKey, RefObject<HTMLInputElement | null>> = {
     reference: referenceRef,
     amount: amountRef,
+    evidence: evidenceRef,
   };
 
   useEffect(() => {
@@ -212,7 +276,7 @@ export function LivePaymentView({ code }: { code: string }) {
           <p>
             {submittedMessage ??
               "Your transaction reference has been recorded and is awaiting merchant review."}{" "}
-            This does not mean the payment has been independently verified.
+            Uploaded screenshots or receipts are evidence only and do not prove bank settlement.
           </p>
           <div className="pay-total">
             <small>Submitted amount</small>
@@ -223,7 +287,8 @@ export function LivePaymentView({ code }: { code: string }) {
             <StatusBadge status="pending_review" />
           </div>
           <p className="pay-state-note">
-            {request.merchantDisplayName} will compare this reference with their payment records.
+            {request.merchantDisplayName} will compare this reference
+            {submittedWithEvidence ? " and attached evidence" : ""} with their payment records.
             Keep your payment receipt until they confirm.
           </p>
           <div className="pay-state-actions">
@@ -299,9 +364,118 @@ export function LivePaymentView({ code }: { code: string }) {
     window.requestAnimationFrame(() => summaryRef.current?.focus());
   }
 
+  function resetAttemptKey() {
+    idempotencyKeyRef.current = null;
+  }
+
   function clearFieldError(key: PayFieldKey) {
     setFormError(null);
     if (errors[key]) setErrors((current) => ({ ...current, [key]: undefined }));
+  }
+
+  function clearEvidenceSelection() {
+    setEvidenceFile(null);
+    setEvidenceType(null);
+    uploadedEvidenceRef.current = null;
+    resetAttemptKey();
+    clearFieldError("evidence");
+    if (evidenceRef.current) evidenceRef.current.value = "";
+  }
+
+  function handleEvidenceChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] ?? null;
+    uploadedEvidenceRef.current = null;
+    resetAttemptKey();
+    setFormError(null);
+
+    if (!file) {
+      setEvidenceFile(null);
+      setEvidenceType(null);
+      clearFieldError("evidence");
+      return;
+    }
+
+    const validation = validateEvidenceFile(file);
+    if (!validation.ok) {
+      setEvidenceFile(null);
+      setEvidenceType(null);
+      event.target.value = "";
+      setErrors((current) => ({ ...current, evidence: validation.message }));
+      return;
+    }
+
+    setEvidenceFile(file);
+    setEvidenceType(validation.contentType);
+    clearFieldError("evidence");
+  }
+
+  async function uploadEvidence(file: File, contentType: AllowedEvidenceContentType): Promise<string | null> {
+    if (uploadedEvidenceRef.current?.file === file) {
+      return uploadedEvidenceRef.current.objectPath;
+    }
+
+    const urlResponse = await fetch(
+      `/api/public/payment-requests/${encodeURIComponent(code)}/evidence-upload-url`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contentType,
+          fileSizeBytes: file.size,
+        }),
+      },
+    );
+    const urlPayload: unknown = await urlResponse.json().catch(() => null);
+
+    if (!urlResponse.ok) {
+      const retryAfter = urlResponse.headers.get("Retry-After");
+      const fallback =
+        urlResponse.status === 503
+          ? "Evidence uploads aren't available right now. Remove the file to submit your reference without an attachment, or try again later."
+          : urlResponse.status === 429
+            ? `Too many upload attempts. Please wait ${retryAfter ?? "a moment"} seconds and try again.`
+            : "We couldn't prepare your evidence upload. Remove the file to submit without an attachment, or try again.";
+      const message =
+        urlResponse.status === 503
+          ? fallback
+          : getApiErrorMessage(urlPayload, fallback);
+      setErrors((current) => ({ ...current, evidence: message }));
+      focusSummary();
+      return null;
+    }
+
+    const uploadTarget = urlPayload as EvidenceUploadUrlDTO;
+    if (!uploadTarget.signedUrl || !uploadTarget.objectPath) {
+      setErrors((current) => ({
+        ...current,
+        evidence:
+          "We couldn't prepare your evidence upload. Remove the file to submit without an attachment, or try again.",
+      }));
+      focusSummary();
+      return null;
+    }
+
+    const uploadResponse = await fetch(uploadTarget.signedUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": contentType,
+        "x-upsert": "false",
+      },
+      body: file,
+    });
+
+    if (!uploadResponse.ok) {
+      setErrors((current) => ({
+        ...current,
+        evidence:
+          "Uploading your file failed. Retry, or remove the file to submit your reference without an attachment.",
+      }));
+      focusSummary();
+      return null;
+    }
+
+    uploadedEvidenceRef.current = { file, objectPath: uploadTarget.objectPath };
+    return uploadTarget.objectPath;
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -317,26 +491,59 @@ export function LivePaymentView({ code }: { code: string }) {
     if (!parsedAmount.ok) {
       nextErrors.amount = parsedAmount.message;
     }
+    if (evidenceFile && !evidenceType) {
+      const check = validateEvidenceFile(evidenceFile);
+      if (!check.ok) nextErrors.evidence = check.message;
+    }
 
     setErrors(nextErrors);
-    if (nextErrors.reference || nextErrors.amount || !parsedAmount.ok) {
+    if (nextErrors.reference || nextErrors.amount || nextErrors.evidence || !parsedAmount.ok) {
       focusSummary();
       return;
     }
 
-    setSubmitting(true);
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = generateIdempotencyKey();
+    }
+    const attemptKey = idempotencyKeyRef.current;
+
+    let evidenceObjectPath: string | null = null;
+    if (evidenceFile && evidenceType) {
+      setSubmitStage("uploading");
+      try {
+        evidenceObjectPath = await uploadEvidence(evidenceFile, evidenceType);
+      } catch {
+        setErrors((current) => ({
+          ...current,
+          evidence:
+            "We couldn't upload your file. Check your connection and retry, or remove the file to submit without an attachment.",
+        }));
+        focusSummary();
+        evidenceObjectPath = null;
+      }
+
+      if (!evidenceObjectPath) {
+        setSubmitStage("idle");
+        return;
+      }
+    }
+
+    setSubmitStage("submitting");
     try {
       const response = await fetch(
         `/api/public/payment-requests/${encodeURIComponent(code)}/submissions`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": attemptKey,
+          },
           body: JSON.stringify({
             providerName,
             transactionReference: reference.trim(),
             submittedAmountMinor: parsedAmount.minor,
             currency: request.currency,
-            evidenceObjectPath: null,
+            evidenceObjectPath,
           }),
         },
       );
@@ -361,13 +568,16 @@ export function LivePaymentView({ code }: { code: string }) {
       }
 
       const data = payload as { message?: string };
+      idempotencyKeyRef.current = null;
+      uploadedEvidenceRef.current = null;
+      setSubmittedWithEvidence(evidenceObjectPath !== null);
       setSubmittedMinor(parsedAmount.minor);
       setSubmittedMessage(data.message ?? null);
     } catch {
       setFormError("We couldn't reach the server. Check your connection and try again.");
       focusSummary();
     } finally {
-      setSubmitting(false);
+      setSubmitStage("idle");
     }
   }
 
@@ -375,6 +585,16 @@ export function LivePaymentView({ code }: { code: string }) {
     ? "pay-reference-hint pay-reference-error"
     : "pay-reference-hint";
   const amountDescribedBy = errors.amount ? "pay-amount-hint pay-amount-error" : "pay-amount-hint";
+  const evidenceDescribedBy = errors.evidence
+    ? "pay-evidence-hint pay-evidence-error"
+    : "pay-evidence-hint";
+
+  const buttonLabel =
+    submitStage === "uploading"
+      ? "Uploading evidence…"
+      : submitStage === "submitting"
+        ? "Submitting…"
+        : "Submit payment reference";
 
   return (
     <PayFrame>
@@ -395,8 +615,8 @@ export function LivePaymentView({ code }: { code: string }) {
           <section className="pay-form-panel" aria-labelledby="pay-form-title">
             <h2 id="pay-form-title">Payment reference</h2>
             <p className="pay-form-intro">
-              Submit the reference from your payment receipt. Submissions go to manual review and
-              do not prove payment settled.
+              Submit the reference from your payment receipt. Submissions and uploaded receipts go
+              to manual review and are not proof of bank settlement.
             </p>
 
             <form className="customer-form" onSubmit={handleSubmit} noValidate>
@@ -440,7 +660,10 @@ export function LivePaymentView({ code }: { code: string }) {
                   name="providerName"
                   className="text-input"
                   value={providerName}
-                  onChange={(event) => setProviderName(event.target.value)}
+                  onChange={(event) => {
+                    setProviderName(event.target.value);
+                    resetAttemptKey();
+                  }}
                   disabled={submitting}
                 >
                   <option>Telebirr</option>
@@ -462,6 +685,7 @@ export function LivePaymentView({ code }: { code: string }) {
                   value={reference}
                   onChange={(event) => {
                     setReference(event.target.value);
+                    resetAttemptKey();
                     clearFieldError("reference");
                   }}
                   placeholder="e.g. TX-2026-48291"
@@ -503,6 +727,7 @@ export function LivePaymentView({ code }: { code: string }) {
                     value={amount}
                     onChange={(event) => {
                       setAmount(event.target.value);
+                      resetAttemptKey();
                       clearFieldError("amount");
                     }}
                     placeholder={(request.amountMinor / 100).toFixed(2)}
@@ -523,12 +748,61 @@ export function LivePaymentView({ code }: { code: string }) {
                 ) : null}
               </div>
 
+              <div className="field">
+                <label className="field-label" htmlFor="pay-evidence">
+                  Receipt or screenshot
+                  <span className="field-optional">Optional</span>
+                </label>
+                <input
+                  ref={evidenceRef}
+                  id="pay-evidence"
+                  name="evidence"
+                  type="file"
+                  className="text-input evidence-file-input"
+                  accept={ACCEPT_EVIDENCE_TYPES}
+                  onChange={handleEvidenceChange}
+                  disabled={submitting}
+                  aria-invalid={errors.evidence ? true : undefined}
+                  aria-describedby={evidenceDescribedBy}
+                />
+                {evidenceFile ? (
+                  <div className="evidence-file-summary">
+                    <span className="evidence-file-meta">
+                      <ReceiptTextIcon size={15} aria-hidden="true" />
+                      <span className="evidence-file-name">{evidenceFile.name}</span>
+                      <span className="evidence-file-size">
+                        {formatFileSize(evidenceFile.size)}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={clearEvidenceSelection}
+                      disabled={submitting}
+                    >
+                      <XIcon size={14} aria-hidden="true" />
+                      Remove
+                    </button>
+                  </div>
+                ) : null}
+                <p className="field-hint" id="pay-evidence-hint">
+                  JPEG, PNG, WebP, or PDF up to 5 MB. Uploading a receipt or screenshot is not
+                  proof of bank settlement.
+                </p>
+                {errors.evidence ? (
+                  <p className="field-error" id="pay-evidence-error">
+                    <CircleAlertIcon size={15} aria-hidden="true" />
+                    <span>{errors.evidence}</span>
+                  </p>
+                ) : null}
+              </div>
+
               <button
                 type="submit"
                 className="button button-primary button-full"
                 disabled={submitting}
               >
-                {submitting ? "Submitting…" : "Submit payment reference"}
+                {buttonLabel}
                 <ArrowRightIcon size={16} />
               </button>
             </form>

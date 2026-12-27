@@ -3,8 +3,11 @@ import { describe, it } from "node:test";
 import { mapDatabaseQueryError, mapWorkflowRpcError } from "../src/lib/payments/errors";
 import { createSlidingWindowRateLimiter, extractClientIp } from "../src/lib/payments/rate-limit";
 import {
+  buildEvidenceObjectPath,
   calculateTransactionsSummary,
+  createEvidenceUploadUrlForPublicRequest,
   createPaymentRequestForMerchant,
+  getEvidenceViewUrlForMerchant,
   getPaymentRequestDetailForMerchant,
   getPublicPaymentRequest,
   getReportsSummaryForMerchant,
@@ -14,17 +17,23 @@ import {
   resolveOwnedMerchant,
   reviewPaymentSubmissionForMerchant,
   submitPublicPaymentReference,
+  type EvidenceStorageClient,
   type PaymentsClient,
   type SummaryTransactionInput,
 } from "../src/lib/payments/service";
 import {
+  createEvidenceUploadUrlSchema,
   createPaymentRequestSchema,
+  idempotencyKeySchema,
   listPaymentRequestsQuerySchema,
   listPaymentSubmissionsQuerySchema,
   listTransactionsQuerySchema,
+  MAX_EVIDENCE_FILE_SIZE_BYTES,
+  PAYMENT_EVIDENCE_BUCKET,
   publicCodeSchema,
   reportsSummaryQuerySchema,
   reviewSubmissionSchema,
+  SIGNED_EVIDENCE_VIEW_EXPIRES_SECONDS,
   submitPaymentReferenceSchema,
 } from "../src/lib/payments/validation";
 
@@ -918,5 +927,413 @@ describe("sliding-window rate limiter", () => {
     );
     assert.equal(extractClientIp(new Headers({ "x-real-ip": "198.51.100.2" })), "198.51.100.2");
     assert.equal(extractClientIp(new Headers()), "unknown");
+  });
+});
+
+type StorageCall =
+  | { kind: "upload"; bucket: string; path: string; options?: { upsert: boolean } }
+  | { kind: "view"; bucket: string; path: string; expiresIn: number };
+
+function createFakeStorageClient(handlers: {
+  onUpload?: (path: string, options?: { upsert: boolean }) => {
+    data: { signedUrl: string; token: string; path: string } | null;
+    error: { message?: string } | null;
+  };
+  onView?: (path: string, expiresIn: number) => {
+    data: { signedUrl: string } | null;
+    error: { message?: string } | null;
+  };
+} = {}) {
+  const calls: StorageCall[] = [];
+  const client: EvidenceStorageClient = {
+    storage: {
+      from(bucket: string) {
+        return {
+          async createSignedUploadUrl(path: string, options?: { upsert: boolean }) {
+            calls.push({ kind: "upload", bucket, path, options });
+            if (handlers.onUpload) return handlers.onUpload(path, options);
+            return {
+              data: {
+                signedUrl: `https://storage.test/upload/${path}?token=tok-123`,
+                token: "tok-123",
+                path,
+              },
+              error: null,
+            };
+          },
+          async createSignedUrl(path: string, expiresIn: number) {
+            calls.push({ kind: "view", bucket, path, expiresIn });
+            if (handlers.onView) return handlers.onView(path, expiresIn);
+            return {
+              data: {
+                signedUrl: `https://storage.test/view/${path}?expires=${expiresIn}`,
+              },
+              error: null,
+            };
+          },
+        };
+      },
+    },
+  };
+  return { client, calls };
+}
+
+describe("evidence storage signed URLs and idempotency", () => {
+  it("validates evidence upload MIME types and file size limits strictly", () => {
+    for (const contentType of ["image/jpeg", "image/png", "image/webp", "application/pdf"]) {
+      const ok = createEvidenceUploadUrlSchema.safeParse({
+        contentType,
+        fileSizeBytes: MAX_EVIDENCE_FILE_SIZE_BYTES,
+      });
+      assert.equal(ok.success, true, `${contentType} at 5MB should pass`);
+    }
+
+    const normalized = createEvidenceUploadUrlSchema.safeParse({
+      contentType: "  IMAGE/PNG  ",
+      fileSizeBytes: 1024,
+    });
+    assert.equal(normalized.success, true);
+    if (normalized.success) assert.equal(normalized.data.contentType, "image/png");
+
+    for (const badType of ["image/svg+xml", "text/html", "application/octet-stream", "image/gif"]) {
+      assert.equal(
+        createEvidenceUploadUrlSchema.safeParse({ contentType: badType, fileSizeBytes: 1024 }).success,
+        false,
+        `${badType} must be rejected`,
+      );
+    }
+
+    assert.equal(
+      createEvidenceUploadUrlSchema.safeParse({
+        contentType: "image/png",
+        fileSizeBytes: MAX_EVIDENCE_FILE_SIZE_BYTES + 1,
+      }).success,
+      false,
+    );
+    assert.equal(
+      createEvidenceUploadUrlSchema.safeParse({ contentType: "image/png", fileSizeBytes: 0 }).success,
+      false,
+    );
+    assert.equal(
+      createEvidenceUploadUrlSchema.safeParse({ contentType: "image/png", fileSizeBytes: -10 }).success,
+      false,
+    );
+    assert.equal(
+      createEvidenceUploadUrlSchema.safeParse({ contentType: "image/png", fileSizeBytes: 10.5 }).success,
+      false,
+    );
+    assert.equal(
+      createEvidenceUploadUrlSchema.safeParse({
+        contentType: "image/png",
+        fileSizeBytes: 1024,
+        objectPath: "evil/override.png",
+      }).success,
+      false,
+    );
+  });
+
+  it("validates Idempotency-Key values strictly", () => {
+    const valid = idempotencyKeySchema.safeParse("  550e8400-e29b-41d4-a716-446655440000  ");
+    assert.equal(valid.success, true);
+    if (valid.success) assert.equal(valid.data, "550e8400-e29b-41d4-a716-446655440000");
+
+    assert.equal(idempotencyKeySchema.safeParse("req_1:attempt.2").success, true);
+    assert.equal(idempotencyKeySchema.safeParse("").success, false);
+    assert.equal(idempotencyKeySchema.safeParse("   ").success, false);
+    assert.equal(idempotencyKeySchema.safeParse("has spaces").success, false);
+    assert.equal(idempotencyKeySchema.safeParse("a/b").success, false);
+    assert.equal(idempotencyKeySchema.safeParse("x".repeat(129)).success, false);
+  });
+
+  it("builds server-generated evidence object paths scoped to publicCode", () => {
+    const fixedId = "99999999-9999-4999-8999-999999999999";
+    assert.equal(
+      buildEvidenceObjectPath("pub_abc123", "image/jpeg", fixedId),
+      `requests/pub_abc123/${fixedId}.jpg`,
+    );
+    assert.equal(
+      buildEvidenceObjectPath("pub_abc123", "image/png", fixedId),
+      `requests/pub_abc123/${fixedId}.png`,
+    );
+    assert.equal(
+      buildEvidenceObjectPath("pub_abc123", "image/webp", fixedId),
+      `requests/pub_abc123/${fixedId}.webp`,
+    );
+    assert.equal(
+      buildEvidenceObjectPath("pub_abc123", "application/pdf", fixedId),
+      `requests/pub_abc123/${fixedId}.pdf`,
+    );
+  });
+
+  it("creates signed upload URL only for open public requests and uses private bucket without upsert", async () => {
+    const fixedId = "88888888-8888-4888-8888-888888888888";
+    const storage = createFakeStorageClient();
+    const publicClient = createFakePaymentsClient(() => ({
+      data: [
+        {
+          public_code: "abcdef1234567890",
+          description: "Coffee",
+          amount_minor: 8000,
+          currency: "ETB",
+          status: "created",
+          expires_at: "2027-01-01T00:00:00.000Z",
+          merchant_display_name: "Campus Coffee",
+        },
+      ],
+      error: null,
+    }));
+
+    const ok = await createEvidenceUploadUrlForPublicRequest(
+      publicClient.client,
+      storage.client,
+      "abcdef1234567890",
+      { contentType: "image/jpeg", fileSizeBytes: 250_000 },
+      { generateId: () => fixedId, nowMs: Date.parse("2026-06-01T00:00:00.000Z") },
+    );
+
+    assert.equal(ok.ok, true);
+    if (ok.ok) {
+      assert.equal(ok.data.bucket, PAYMENT_EVIDENCE_BUCKET);
+      assert.equal(ok.data.objectPath, `requests/abcdef1234567890/${fixedId}.jpg`);
+      assert.equal(ok.data.contentType, "image/jpeg");
+      assert.equal(ok.data.maxFileSizeBytes, MAX_EVIDENCE_FILE_SIZE_BYTES);
+      assert.ok(ok.data.signedUrl.includes(ok.data.objectPath));
+      assert.equal(ok.data.token, "tok-123");
+    }
+
+    assert.deepEqual(storage.calls, [
+      {
+        kind: "upload",
+        bucket: PAYMENT_EVIDENCE_BUCKET,
+        path: `requests/abcdef1234567890/${fixedId}.jpg`,
+        options: { upsert: false },
+      },
+    ]);
+
+    // Closed/pending/expired/missing requests do not mint upload URLs.
+    const expiredStorage = createFakeStorageClient();
+    const expiredClient = createFakePaymentsClient(() => ({
+      data: [
+        {
+          public_code: "abcdef1234567890",
+          description: "Coffee",
+          amount_minor: 8000,
+          currency: "ETB",
+          status: "expired",
+          expires_at: "2020-01-01T00:00:00.000Z",
+          merchant_display_name: "Campus Coffee",
+        },
+      ],
+      error: null,
+    }));
+    const expiredRes = await createEvidenceUploadUrlForPublicRequest(
+      expiredClient.client,
+      expiredStorage.client,
+      "abcdef1234567890",
+      { contentType: "image/png", fileSizeBytes: 1000 },
+    );
+    assert.equal(expiredRes.ok, false);
+    if (!expiredRes.ok) assert.equal(expiredRes.error.status, 400);
+    assert.equal(expiredStorage.calls.length, 0);
+
+    const pendingClient = createFakePaymentsClient(() => ({
+      data: [
+        {
+          public_code: "abcdef1234567890",
+          description: "Coffee",
+          amount_minor: 8000,
+          currency: "ETB",
+          status: "pending_review",
+          expires_at: null,
+          merchant_display_name: "Campus Coffee",
+        },
+      ],
+      error: null,
+    }));
+    const pendingRes = await createEvidenceUploadUrlForPublicRequest(
+      pendingClient.client,
+      expiredStorage.client,
+      "abcdef1234567890",
+      { contentType: "image/png", fileSizeBytes: 1000 },
+    );
+    assert.equal(pendingRes.ok, false);
+    if (!pendingRes.ok) assert.equal(pendingRes.error.status, 409);
+    assert.equal(expiredStorage.calls.length, 0);
+
+    const failingStorage = createFakeStorageClient({
+      onUpload: () => ({ data: null, error: { message: "bucket offline" } }),
+    });
+    const failedRes = await createEvidenceUploadUrlForPublicRequest(
+      publicClient.client,
+      failingStorage.client,
+      "abcdef1234567890",
+      { contentType: "application/pdf", fileSizeBytes: 5000 },
+      { nowMs: Date.parse("2026-06-01T00:00:00.000Z") },
+    );
+    assert.equal(failedRes.ok, false);
+    if (!failedRes.ok) assert.equal(failedRes.error.status, 500);
+  });
+
+  it("enforces merchant ownership and returns 60s signed view URL for submission evidence", async () => {
+    const evidencePath = `requests/abcdef1234567890/77777777-7777-4777-8777-777777777777.png`;
+    const storage = createFakeStorageClient();
+    const ownedClient = createFakePaymentsClient((op) => {
+      if (op.target === "merchants") return { data: merchantARow, error: null };
+      return {
+        data: {
+          id: SUBMISSION_ID,
+          evidence_object_path: evidencePath,
+          payment_requests: { merchant_id: MERCHANT_A_ID },
+        },
+        error: null,
+      };
+    });
+
+    const ok = await getEvidenceViewUrlForMerchant(
+      ownedClient.client,
+      storage.client,
+      IDENTITY_A,
+      SUBMISSION_ID,
+    );
+    assert.equal(ok.ok, true);
+    if (ok.ok) {
+      assert.equal(ok.data.submissionId, SUBMISSION_ID);
+      assert.equal(ok.data.objectPath, evidencePath);
+      assert.equal(ok.data.expiresInSeconds, SIGNED_EVIDENCE_VIEW_EXPIRES_SECONDS);
+      assert.ok(ok.data.signedUrl.includes(evidencePath));
+    }
+
+    const subOp = ownedClient.ops.find((op) => op.target === "payment_submissions");
+    assert.deepEqual(subOp?.filters, [
+      ["eq", "id", SUBMISSION_ID],
+      ["eq", "payment_requests.merchant_id", MERCHANT_A_ID],
+    ]);
+    assert.deepEqual(storage.calls, [
+      {
+        kind: "view",
+        bucket: PAYMENT_EVIDENCE_BUCKET,
+        path: evidencePath,
+        expiresIn: SIGNED_EVIDENCE_VIEW_EXPIRES_SECONDS,
+      },
+    ]);
+
+    // Missing merchant workspace -> 403.
+    const noMerchantStorage = createFakeStorageClient();
+    const noMerchantClient = createFakePaymentsClient(() => ({ data: null, error: null }));
+    const noMerchantRes = await getEvidenceViewUrlForMerchant(
+      noMerchantClient.client,
+      noMerchantStorage.client,
+      IDENTITY_B,
+      SUBMISSION_ID,
+    );
+    assert.equal(noMerchantRes.ok, false);
+    if (!noMerchantRes.ok) assert.equal(noMerchantRes.error.status, 403);
+    assert.equal(noMerchantStorage.calls.length, 0);
+
+    // Other merchant's submission -> 404 (both missing row and mismatched join guard).
+    const otherMerchantClient = createFakePaymentsClient((op) => {
+      if (op.target === "merchants") return { data: merchantARow, error: null };
+      return {
+        data: {
+          id: SUBMISSION_ID,
+          evidence_object_path: evidencePath,
+          payment_requests: { merchant_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" },
+        },
+        error: null,
+      };
+    });
+    const otherRes = await getEvidenceViewUrlForMerchant(
+      otherMerchantClient.client,
+      noMerchantStorage.client,
+      IDENTITY_A,
+      SUBMISSION_ID,
+    );
+    assert.equal(otherRes.ok, false);
+    if (!otherRes.ok) assert.equal(otherRes.error.status, 404);
+    assert.equal(noMerchantStorage.calls.length, 0);
+
+    // Submission with no evidence -> 404.
+    const noEvidenceClient = createFakePaymentsClient((op) => {
+      if (op.target === "merchants") return { data: merchantARow, error: null };
+      return {
+        data: {
+          id: SUBMISSION_ID,
+          evidence_object_path: null,
+          payment_requests: { merchant_id: MERCHANT_A_ID },
+        },
+        error: null,
+      };
+    });
+    const noEvidenceRes = await getEvidenceViewUrlForMerchant(
+      noEvidenceClient.client,
+      noMerchantStorage.client,
+      IDENTITY_A,
+      SUBMISSION_ID,
+    );
+    assert.equal(noEvidenceRes.ok, false);
+    if (!noEvidenceRes.ok) assert.equal(noEvidenceRes.error.status, 404);
+    assert.equal(noMerchantStorage.calls.length, 0);
+  });
+
+  it("forwards validated Idempotency-Key to submit_payment_reference RPC and rejects invalid keys", async () => {
+    const { client, ops } = createFakePaymentsClient(() => ({
+      data: [
+        {
+          submission_id: SUBMISSION_ID,
+          status: "pending_review",
+          message: "Submission received and awaiting review.",
+        },
+      ],
+      error: null,
+    }));
+
+    const withKey = await submitPublicPaymentReference(
+      client,
+      "abcdef1234567890",
+      {
+        providerName: "Telebirr",
+        transactionReference: "REF-IDEMP-1",
+        submittedAmountMinor: 8000,
+        currency: "ETB",
+        evidenceObjectPath: null,
+      },
+      "  idem-key-123  ",
+    );
+    assert.equal(withKey.ok, true);
+    assert.deepEqual(ops[0]?.payload, {
+      p_public_code: "abcdef1234567890",
+      p_provider_name: "Telebirr",
+      p_transaction_reference: "REF-IDEMP-1",
+      p_submitted_amount_minor: 8000,
+      p_currency: "ETB",
+      p_evidence_object_path: null,
+      p_idempotency_key: "idem-key-123",
+    });
+
+    const withoutKey = await submitPublicPaymentReference(client, "abcdef1234567890", {
+      providerName: "Telebirr",
+      transactionReference: "REF-IDEMP-2",
+      submittedAmountMinor: 8000,
+      currency: "ETB",
+      evidenceObjectPath: null,
+    });
+    assert.equal(withoutKey.ok, true);
+    assert.equal((ops[1]?.payload as Record<string, unknown>).p_idempotency_key, null);
+
+    const badKey = await submitPublicPaymentReference(
+      client,
+      "abcdef1234567890",
+      {
+        providerName: "Telebirr",
+        transactionReference: "REF-IDEMP-3",
+        submittedAmountMinor: 8000,
+        currency: "ETB",
+        evidenceObjectPath: null,
+      },
+      "   ",
+    );
+    assert.equal(badKey.ok, false);
+    if (!badKey.ok) assert.equal(badKey.error.status, 400);
+    assert.equal(ops.length, 2);
   });
 });

@@ -133,3 +133,8 @@ export const publicSubmissionRateLimiter: RateLimiter = createSlidingWindowRateL
   maxRequests: 15,
   windowMs: 60_000,
 });
+
+export const publicEvidenceUploadRateLimiter: RateLimiter = createSlidingWindowRateLimiter({
+  maxRequests: 15,
+  windowMs: 60_000,
+});

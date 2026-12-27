@@ -14,19 +14,50 @@ import {
   type ServiceResult,
 } from "./errors";
 import {
+  createEvidenceUploadUrlSchema,
+  createManualTransactionSchema,
   createPaymentRequestSchema,
+  EVIDENCE_CONTENT_TYPE_EXTENSIONS,
   firstValidationMessage,
+  idempotencyKeySchema,
   listPaymentRequestsQuerySchema,
   listPaymentSubmissionsQuerySchema,
   listTransactionsQuerySchema,
+  MAX_EVIDENCE_FILE_SIZE_BYTES,
+  PAYMENT_EVIDENCE_BUCKET,
   publicCodeSchema,
   reportsSummaryQuerySchema,
   reviewSubmissionSchema,
+  SIGNED_EVIDENCE_VIEW_EXPIRES_SECONDS,
   submitPaymentReferenceSchema,
   uuidSchema,
+  type AllowedEvidenceContentType,
 } from "./validation";
 
 export type PaymentsClient = Pick<SupabaseClient<Database>, "from" | "rpc">;
+
+export type EvidenceStorageBucketClient = {
+  createSignedUploadUrl(
+    path: string,
+    options?: { upsert: boolean },
+  ): Promise<{
+    data: { signedUrl: string; token: string; path: string } | null;
+    error: { message?: string } | null;
+  }>;
+  createSignedUrl(
+    path: string,
+    expiresIn: number,
+  ): Promise<{
+    data: { signedUrl: string } | null;
+    error: { message?: string } | null;
+  }>;
+};
+
+export type EvidenceStorageClient = {
+  storage: {
+    from(bucket: string): EvidenceStorageBucketClient;
+  };
+};
 
 export type MerchantRow = Database["public"]["Tables"]["merchants"]["Row"];
 export type PaymentRequestRow = Database["public"]["Tables"]["payment_requests"]["Row"];
@@ -113,6 +144,22 @@ export type SubmitPaymentResponseDTO = {
   id: string;
   status: string;
   message: string;
+};
+
+export type EvidenceUploadUrlDTO = {
+  bucket: string;
+  objectPath: string;
+  signedUrl: string;
+  token: string;
+  contentType: AllowedEvidenceContentType;
+  maxFileSizeBytes: number;
+};
+
+export type EvidenceViewUrlDTO = {
+  submissionId: string;
+  objectPath: string;
+  signedUrl: string;
+  expiresInSeconds: number;
 };
 
 export type ReviewSubmissionResponseDTO = {
@@ -212,7 +259,9 @@ function mapPaymentRequest(row: PaymentRequestRow): PaymentRequestDTO {
   };
 }
 
-function mapPaymentSubmission(row: PaymentSubmissionRow): PaymentSubmissionDTO {
+type SelectedPaymentSubmissionRow = Omit<PaymentSubmissionRow, "idempotency_key">;
+
+function mapPaymentSubmission(row: SelectedPaymentSubmissionRow): PaymentSubmissionDTO {
   return {
     id: row.id,
     paymentRequestId: row.payment_request_id,
@@ -576,7 +625,7 @@ export async function listPaymentSubmissionsForMerchant(
     PaymentRequestRow,
     "id" | "public_code" | "description" | "amount_minor" | "currency" | "status" | "merchant_id"
   >;
-  type JoinedSubmissionRow = PaymentSubmissionRow & {
+  type JoinedSubmissionRow = SelectedPaymentSubmissionRow & {
     payment_requests?: JoinedRequestRow | JoinedRequestRow[] | null;
   };
 
@@ -721,6 +770,40 @@ export async function listTransactionsForMerchant(
   };
 }
 
+export async function createManualTransactionForMerchant(
+  client: PaymentsClient,
+  identity: Pick<VerifiedIdentity, "userId">,
+  rawInput: unknown,
+): Promise<ServiceResult<TransactionDTO>> {
+  const parsed = createManualTransactionSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return fail(400, "BAD_REQUEST", firstValidationMessage(parsed.error));
+  }
+
+  const merchantResult = await resolveOwnedMerchant(client, identity);
+  if (!merchantResult.ok) return merchantResult;
+
+  const { data, error } = await client.rpc("create_manual_transaction", {
+    p_transaction_type: parsed.data.transactionType,
+    p_description: parsed.data.description,
+    p_amount_minor: parsed.data.amountMinor,
+    p_currency: parsed.data.currency,
+    p_category: parsed.data.category,
+    p_occurred_at: parsed.data.occurredAt,
+  });
+
+  if (error) {
+    return { ok: false, error: mapWorkflowRpcError(error, "transaction") };
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) {
+    return fail(500, "INTERNAL_ERROR", "We couldn't record the transaction.");
+  }
+
+  return { ok: true, data: mapTransaction(row) };
+}
+
 export async function getReportsSummaryForMerchant(
   client: Pick<SupabaseClient<Database>, "from">,
   identity: Pick<VerifiedIdentity, "userId">,
@@ -831,10 +914,160 @@ export async function getPublicPaymentRequest(
   };
 }
 
+/**
+ * Build a server-generated, unguessable storage object path scoped to the
+ * payment request's public code. Never uses client-supplied filenames or paths.
+ */
+export function buildEvidenceObjectPath(
+  publicCode: string,
+  contentType: AllowedEvidenceContentType,
+  id: string = crypto.randomUUID(),
+): string {
+  const extension = EVIDENCE_CONTENT_TYPE_EXTENSIONS[contentType];
+  return `requests/${publicCode}/${id}.${extension}`;
+}
+
+export async function createEvidenceUploadUrlForPublicRequest(
+  publicClient: Pick<SupabaseClient<Database>, "rpc">,
+  storageClient: EvidenceStorageClient,
+  rawPublicCode: string,
+  rawInput: unknown,
+  options: { generateId?: () => string; nowMs?: number } = {},
+): Promise<ServiceResult<EvidenceUploadUrlDTO>> {
+  const parsedCode = publicCodeSchema.safeParse(rawPublicCode);
+  if (!parsedCode.success) {
+    return fail(400, "BAD_REQUEST", firstValidationMessage(parsedCode.error));
+  }
+
+  const parsedInput = createEvidenceUploadUrlSchema.safeParse(rawInput);
+  if (!parsedInput.success) {
+    return fail(400, "BAD_REQUEST", firstValidationMessage(parsedInput.error));
+  }
+
+  const requestResult = await getPublicPaymentRequest(publicClient, parsedCode.data);
+  if (!requestResult.ok) return requestResult;
+
+  const { status, expiresAt } = requestResult.data;
+  const nowMs = options.nowMs ?? Date.now();
+  if (status === "expired" || (expiresAt !== null && Date.parse(expiresAt) <= nowMs)) {
+    return fail(400, "BAD_REQUEST", "This payment request has expired.");
+  }
+  if (status === "pending_review" || status === "submitted") {
+    return fail(409, "CONFLICT", "This payment request already has a submission awaiting review.");
+  }
+  if (status !== "created") {
+    return fail(409, "CONFLICT", "This payment request is already closed.");
+  }
+
+  const generatedId = options.generateId ? options.generateId() : crypto.randomUUID();
+  const objectPath = buildEvidenceObjectPath(
+    requestResult.data.publicCode,
+    parsedInput.data.contentType,
+    generatedId,
+  );
+
+  const { data, error } = await storageClient.storage
+    .from(PAYMENT_EVIDENCE_BUCKET)
+    .createSignedUploadUrl(objectPath, { upsert: false });
+
+  if (error || !data?.signedUrl || !data.token) {
+    return fail(500, "INTERNAL_ERROR", "We couldn't prepare an evidence upload URL right now.");
+  }
+
+  return {
+    ok: true,
+    data: {
+      bucket: PAYMENT_EVIDENCE_BUCKET,
+      objectPath: data.path || objectPath,
+      signedUrl: data.signedUrl,
+      token: data.token,
+      contentType: parsedInput.data.contentType,
+      maxFileSizeBytes: MAX_EVIDENCE_FILE_SIZE_BYTES,
+    },
+  };
+}
+
+export async function getEvidenceViewUrlForMerchant(
+  client: Pick<SupabaseClient<Database>, "from">,
+  storageClient: EvidenceStorageClient,
+  identity: Pick<VerifiedIdentity, "userId">,
+  rawSubmissionId: string,
+  options: { expiresInSeconds?: number } = {},
+): Promise<ServiceResult<EvidenceViewUrlDTO>> {
+  const parsedId = uuidSchema.safeParse(rawSubmissionId);
+  if (!parsedId.success) {
+    return fail(400, "BAD_REQUEST", firstValidationMessage(parsedId.error));
+  }
+
+  const merchantResult = await resolveOwnedMerchant(client, identity);
+  if (!merchantResult.ok) return merchantResult;
+
+  const { data, error } = await client
+    .from("payment_submissions")
+    .select("id, evidence_object_path, payment_requests!inner(merchant_id)")
+    .eq("id", parsedId.data)
+    .eq("payment_requests.merchant_id", merchantResult.data.id)
+    .maybeSingle();
+
+  if (error) {
+    return {
+      ok: false,
+      error: mapDatabaseQueryError(error, "We couldn't load this payment submission."),
+    };
+  }
+
+  if (!data) {
+    return fail(404, "NOT_FOUND", "Payment submission not found.");
+  }
+
+  type JoinedMerchant = { merchant_id: string };
+  const row = data as unknown as {
+    id: string;
+    evidence_object_path: string | null;
+    payment_requests?: JoinedMerchant | JoinedMerchant[] | null;
+  };
+  const joined = Array.isArray(row.payment_requests)
+    ? row.payment_requests[0]
+    : row.payment_requests;
+
+  if (!joined || joined.merchant_id !== merchantResult.data.id) {
+    return fail(404, "NOT_FOUND", "Payment submission not found.");
+  }
+
+  const evidencePath = row.evidence_object_path?.trim() ?? "";
+  if (!evidencePath) {
+    return fail(404, "NOT_FOUND", "No evidence file is attached to this submission.");
+  }
+
+  if (evidencePath.includes("..") || evidencePath.startsWith("/")) {
+    return fail(500, "INTERNAL_ERROR", "Stored evidence path is invalid.");
+  }
+
+  const expiresInSeconds = options.expiresInSeconds ?? SIGNED_EVIDENCE_VIEW_EXPIRES_SECONDS;
+  const signedResult = await storageClient.storage
+    .from(PAYMENT_EVIDENCE_BUCKET)
+    .createSignedUrl(evidencePath, expiresInSeconds);
+
+  if (signedResult.error || !signedResult.data?.signedUrl) {
+    return fail(500, "INTERNAL_ERROR", "We couldn't generate an evidence viewing link right now.");
+  }
+
+  return {
+    ok: true,
+    data: {
+      submissionId: row.id,
+      objectPath: evidencePath,
+      signedUrl: signedResult.data.signedUrl,
+      expiresInSeconds,
+    },
+  };
+}
+
 export async function submitPublicPaymentReference(
   client: Pick<SupabaseClient<Database>, "rpc">,
   rawPublicCode: string,
   rawInput: unknown,
+  rawIdempotencyKey?: string | null,
 ): Promise<ServiceResult<SubmitPaymentResponseDTO>> {
   const parsedCode = publicCodeSchema.safeParse(rawPublicCode);
   if (!parsedCode.success) {
@@ -846,6 +1079,15 @@ export async function submitPublicPaymentReference(
     return fail(400, "BAD_REQUEST", firstValidationMessage(parsedInput.error));
   }
 
+  let idempotencyKey: string | null = null;
+  if (rawIdempotencyKey !== undefined && rawIdempotencyKey !== null) {
+    const parsedKey = idempotencyKeySchema.safeParse(rawIdempotencyKey);
+    if (!parsedKey.success) {
+      return fail(400, "BAD_REQUEST", firstValidationMessage(parsedKey.error));
+    }
+    idempotencyKey = parsedKey.data;
+  }
+
   const { data, error } = await client.rpc("submit_payment_reference", {
     p_public_code: parsedCode.data,
     p_provider_name: parsedInput.data.providerName,
@@ -853,6 +1095,7 @@ export async function submitPublicPaymentReference(
     p_submitted_amount_minor: parsedInput.data.submittedAmountMinor,
     p_currency: parsedInput.data.currency,
     p_evidence_object_path: parsedInput.data.evidenceObjectPath,
+    p_idempotency_key: idempotencyKey,
   });
 
   if (error) {

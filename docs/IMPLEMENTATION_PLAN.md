@@ -23,11 +23,12 @@
 - [x] Add durable audit events and full server-side workflow validation (atomic RPCs in `0004`, Zod-validated API routes, PGlite-tested; verify on a live/disposable Supabase project)
 
 ## Milestone 2 — Harden payment request and evidence workflow
-- Persist customer submissions
-- Add private evidence storage and signed uploads
-- Add rate limits, idempotency and duplicate-reference controls
-- Keep manual confirmation distinct from provider verification
-- Add review history and dispute handling
+- [x] Persist customer submissions
+- [x] Add private evidence storage and signed uploads (`0005` bucket, server-only signed upload/view URL APIs, customer upload form and merchant viewer)
+- [x] Add rate limits, idempotency and duplicate-reference controls (`Idempotency-Key` header + partial unique index + RPC retry handling + sliding-window rate limits)
+- [x] Keep manual confirmation distinct from provider verification
+- [x] Review history filtering across `pending_review`, `manually_confirmed`, `rejected`, and `all`
+- [ ] Add dispute handling and shared multi-instance rate-limit store before production
 
 ## Milestone 3 — Receipts and transactions
 - Receipt list/detail/edit

@@ -13,6 +13,28 @@ export const MAX_REVIEW_REASON_LENGTH = 300;
 export const MAX_PUBLIC_CODE_LENGTH = 64;
 export const MAX_CATEGORY_LENGTH = 80;
 export const MAX_SEARCH_QUERY_LENGTH = 100;
+export const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
+
+export const PAYMENT_EVIDENCE_BUCKET = "payment-evidence";
+export const MAX_EVIDENCE_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MiB (5,242,880 bytes)
+export const SIGNED_EVIDENCE_VIEW_EXPIRES_SECONDS = 60;
+
+export const ALLOWED_EVIDENCE_CONTENT_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+] as const;
+
+export const EVIDENCE_CONTENT_TYPE_EXTENSIONS: Record<
+  (typeof ALLOWED_EVIDENCE_CONTENT_TYPES)[number],
+  string
+> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "application/pdf": "pdf",
+};
 
 export const paymentRequestStatusSchema = z.enum([
   "created",
@@ -100,6 +122,43 @@ export const evidenceObjectPathSchema = z.preprocess(
     })
     .nullable(),
 );
+
+export const evidenceContentTypeSchema = z.enum(ALLOWED_EVIDENCE_CONTENT_TYPES, {
+  errorMap: () => ({
+    message: "Only JPEG, PNG, WebP images and PDF files are allowed.",
+  }),
+});
+
+export const createEvidenceUploadUrlSchema = z
+  .object({
+    contentType: z.preprocess(
+      (value) => (typeof value === "string" ? value.trim().toLowerCase() : value),
+      evidenceContentTypeSchema,
+    ),
+    fileSizeBytes: z
+      .number({
+        required_error: "File size in bytes is required.",
+        invalid_type_error: "File size must be a positive integer in bytes.",
+      })
+      .int("File size must be an integer in bytes.")
+      .safe("File size exceeds the safe integer range.")
+      .positive("File size must be greater than zero.")
+      .max(
+        MAX_EVIDENCE_FILE_SIZE_BYTES,
+        "Evidence file must be 5 MB (5,242,880 bytes) or smaller.",
+      ),
+  })
+  .strict();
+
+export const idempotencyKeySchema = z
+  .string({ invalid_type_error: "Invalid Idempotency-Key header." })
+  .trim()
+  .min(1, "Idempotency-Key header cannot be empty.")
+  .max(
+    MAX_IDEMPOTENCY_KEY_LENGTH,
+    `Idempotency-Key must be ${MAX_IDEMPOTENCY_KEY_LENGTH} characters or fewer.`,
+  )
+  .regex(/^[A-Za-z0-9._:-]+$/, "Invalid Idempotency-Key header.");
 
 export const isoDateTimeSchema = z
   .string()
@@ -249,6 +308,30 @@ export const reportsSummaryQuerySchema = z
     }
   });
 
+export const createManualTransactionSchema = z
+  .object({
+    transactionType: transactionTypeSchema,
+    description: z
+      .string({ required_error: "Description is required." })
+      .trim()
+      .min(1, "Add a description for this transaction.")
+      .max(MAX_DESCRIPTION_LENGTH, `Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.`),
+    amountMinor: amountMinorSchema,
+    currency: currencySchema.default(DEFAULT_CURRENCY),
+    category: z
+      .preprocess(
+        emptyToNull,
+        z.string().max(MAX_CATEGORY_LENGTH, `Category must be ${MAX_CATEGORY_LENGTH} characters or fewer.`).nullable(),
+      )
+      .default(null),
+    occurredAt: z.preprocess(emptyToNull, isoDateTimeSchema.nullable()).default(null),
+  })
+  .strict();
+
+export type CreateManualTransactionInput = z.infer<typeof createManualTransactionSchema>;
+export type AllowedEvidenceContentType = (typeof ALLOWED_EVIDENCE_CONTENT_TYPES)[number];
+export type CreateEvidenceUploadUrlInput = z.infer<typeof createEvidenceUploadUrlSchema>;
+export type IdempotencyKey = z.infer<typeof idempotencyKeySchema>;
 export type CreatePaymentRequestInput = z.infer<typeof createPaymentRequestSchema>;
 export type SubmitPaymentReferenceInput = z.infer<typeof submitPaymentReferenceSchema>;
 export type ReviewSubmissionInput = z.infer<typeof reviewSubmissionSchema>;
