@@ -7,11 +7,21 @@ import {
 } from "../src/lib/payments/service";
 import { createManualTransactionSchema } from "../src/lib/payments/validation";
 import {
+  extractReceiptWithAi,
+  getAiExtractorConfig,
+  isAiExtractorConfigured,
+  MAX_AI_OUTPUT_CHARS,
+  receiptExtractionSuggestionSchema,
+  resolveExtractableImageContentType,
+} from "../src/lib/receipts/extractor";
+import {
   buildReceiptObjectPath,
   confirmReceiptFieldsForMerchant,
   createReceiptForMerchant,
+  extractReceiptSuggestionForMerchant,
   getReceiptDetailForMerchant,
   listReceiptsForMerchant,
+  type ReceiptDownloadStorageClient,
   type ReceiptsClient,
 } from "../src/lib/receipts/service";
 import {
@@ -471,5 +481,316 @@ describe("receipts validation and service", () => {
         .status,
       400,
     );
+  });
+});
+
+function createFakeDownloadStorage(blob: Blob | null, error: { message?: string } | null = null): ReceiptDownloadStorageClient {
+  return {
+    storage: {
+      from() {
+        return {
+          async download() {
+            return { data: blob, error };
+          },
+        };
+      },
+    },
+  };
+}
+
+describe("AI receipt extraction adapter and service", () => {
+  it("detects missing AI config safely without exposing secrets", () => {
+    const prevUrl = process.env.AI_BASE_URL;
+    const prevKey = process.env.AI_API_KEY;
+    const prevModel = process.env.AI_MODEL;
+    try {
+      delete process.env.AI_BASE_URL;
+      delete process.env.AI_API_KEY;
+      delete process.env.AI_MODEL;
+      assert.equal(isAiExtractorConfigured(), false);
+      assert.equal(getAiExtractorConfig(), null);
+
+      process.env.AI_BASE_URL = "https://ai.example.test/v1/";
+      process.env.AI_API_KEY = "test-only-key";
+      process.env.AI_MODEL = "vision-test";
+      assert.equal(isAiExtractorConfigured(), true);
+      assert.deepEqual(getAiExtractorConfig(), {
+        baseUrl: "https://ai.example.test/v1",
+        apiKey: "test-only-key",
+        model: "vision-test",
+      });
+    } finally {
+      if (prevUrl === undefined) delete process.env.AI_BASE_URL;
+      else process.env.AI_BASE_URL = prevUrl;
+      if (prevKey === undefined) delete process.env.AI_API_KEY;
+      else process.env.AI_API_KEY = prevKey;
+      if (prevModel === undefined) delete process.env.AI_MODEL;
+      else process.env.AI_MODEL = prevModel;
+    }
+  });
+
+  it("validates AI suggestion schema strictly (no floats, bad dates, or extra keys)", () => {
+    const ok = receiptExtractionSuggestionSchema.safeParse({
+      merchantLabel: "  Cafe Buna  ",
+      receiptDate: "2026-05-14",
+      totalMinor: 12550,
+      currency: "etb",
+      notes: "Clear receipt image",
+    });
+    assert.equal(ok.success, true);
+    if (ok.success) {
+      assert.equal(ok.data.merchantLabel, "Cafe Buna");
+      assert.equal(ok.data.currency, "ETB");
+      assert.equal(ok.data.totalMinor, 12550);
+    }
+
+    assert.equal(
+      receiptExtractionSuggestionSchema.safeParse({
+        totalMinor: 125.5,
+        currency: "ETB",
+      }).success,
+      false,
+    );
+    assert.equal(
+      receiptExtractionSuggestionSchema.safeParse({
+        receiptDate: "2026-02-31",
+      }).success,
+      false,
+    );
+    assert.equal(
+      receiptExtractionSuggestionSchema.safeParse({
+        totalMinor: 1000,
+      }).success,
+      false,
+    );
+    assert.equal(
+      receiptExtractionSuggestionSchema.safeParse({
+        merchantLabel: "Shop",
+        status: "verified",
+      }).success,
+      false,
+    );
+
+    assert.equal(resolveExtractableImageContentType("receipts/m/a.jpg"), "image/jpeg");
+    assert.equal(resolveExtractableImageContentType("receipts/m/a.png"), "image/png");
+    assert.equal(resolveExtractableImageContentType("receipts/m/a.webp"), "image/webp");
+    assert.equal(resolveExtractableImageContentType("receipts/m/a.pdf"), null);
+    assert.equal(resolveExtractableImageContentType("receipts/m/a.jpg", "application/pdf"), null);
+  });
+
+  it("parses fenced JSON, handles timeout/invalid JSON/float rejection, and enforces output cap", async () => {
+    const config = {
+      baseUrl: "https://ai.example.test/v1",
+      apiKey: "test-key",
+      model: "vision-test",
+    };
+    const bytes = new Uint8Array([1, 2, 3]);
+
+    const okResult = await extractReceiptWithAi({
+      imageBytes: bytes,
+      contentType: "image/jpeg",
+      config,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '```json\n{"merchantLabel":"Bookshop","receiptDate":"2026-05-14","totalMinor":4500,"currency":"ETB","notes":null}\n```',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    });
+    assert.equal(okResult.ok, true);
+    if (okResult.ok) {
+      assert.equal(okResult.suggestion.merchantLabel, "Bookshop");
+      assert.equal(okResult.suggestion.totalMinor, 4500);
+    }
+
+    const timeoutResult = await extractReceiptWithAi({
+      imageBytes: bytes,
+      contentType: "image/png",
+      config,
+      fetchImpl: async () => {
+        const err = new Error("Aborted");
+        err.name = "AbortError";
+        throw err;
+      },
+    });
+    assert.equal(timeoutResult.ok, false);
+    if (!timeoutResult.ok) assert.equal(timeoutResult.reason, "timeout");
+
+    const invalidJsonResult = await extractReceiptWithAi({
+      imageBytes: bytes,
+      contentType: "image/png",
+      config,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: "not json at all" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    });
+    assert.equal(invalidJsonResult.ok, false);
+    if (!invalidJsonResult.ok) assert.equal(invalidJsonResult.reason, "invalid_output");
+
+    const floatResult = await extractReceiptWithAi({
+      imageBytes: bytes,
+      contentType: "image/png",
+      config,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              { message: { content: '{"totalMinor":12.5,"currency":"ETB"}' } },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    });
+    assert.equal(floatResult.ok, false);
+    if (!floatResult.ok) assert.equal(floatResult.reason, "schema_validation");
+
+    const oversizedResult = await extractReceiptWithAi({
+      imageBytes: bytes,
+      contentType: "image/png",
+      config,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: "x".repeat(MAX_AI_OUTPUT_CHARS + 10) } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    });
+    assert.equal(oversizedResult.ok, false);
+    if (!oversizedResult.ok) assert.equal(oversizedResult.reason, "invalid_output");
+  });
+
+  it("orchestrates extraction flow: 503 unconfigured, 422 PDF, 409 confirmed, needs_review, and failed fallback", async () => {
+    const aiConfig = {
+      baseUrl: "https://ai.example.test/v1",
+      apiKey: "test-key",
+      model: "vision-test",
+    };
+    const imgBlob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: "image/jpeg" });
+
+    // 503 when AI is unconfigured
+    const unconfiguredDb = createFakeDbClient((op) => {
+      if (op.target === "merchants") return { data: merchantARow, error: null };
+      return { data: receiptRow, error: null };
+    });
+    const unconfiguredRes = await extractReceiptSuggestionForMerchant(
+      unconfiguredDb.client,
+      createFakeDownloadStorage(imgBlob),
+      IDENTITY_A,
+      RECEIPT_ID,
+      { aiConfig: null },
+    );
+    assert.equal(unconfiguredRes.ok, false);
+    if (!unconfiguredRes.ok) assert.equal(unconfiguredRes.error.status, 503);
+    assert.equal(unconfiguredDb.ops.some((op) => op.kind === "rpc"), false);
+
+    // 422 for PDF receipts
+    const pdfDb = createFakeDbClient((op) => {
+      if (op.target === "merchants") return { data: merchantARow, error: null };
+      return {
+        data: { ...receiptRow, storage_object_path: `receipts/${MERCHANT_A_ID}/doc.pdf` },
+        error: null,
+      };
+    });
+    const pdfRes = await extractReceiptSuggestionForMerchant(
+      pdfDb.client,
+      createFakeDownloadStorage(new Blob([new Uint8Array([1])], { type: "application/pdf" })),
+      IDENTITY_A,
+      RECEIPT_ID,
+      { aiConfig },
+    );
+    assert.equal(pdfRes.ok, false);
+    if (!pdfRes.ok) assert.equal(pdfRes.error.status, 422);
+
+    // 409 for already confirmed receipts
+    const confirmedDb = createFakeDbClient((op) => {
+      if (op.target === "merchants") return { data: merchantARow, error: null };
+      return { data: { ...receiptRow, extraction_status: "confirmed" }, error: null };
+    });
+    const confirmedRes = await extractReceiptSuggestionForMerchant(
+      confirmedDb.client,
+      createFakeDownloadStorage(imgBlob),
+      IDENTITY_A,
+      RECEIPT_ID,
+      { aiConfig },
+    );
+    assert.equal(confirmedRes.ok, false);
+    if (!confirmedRes.ok) assert.equal(confirmedRes.error.status, 409);
+
+    // Successful extraction records needs_review and returns unconfirmed: true
+    const okDb = createFakeDbClient((op) => {
+      if (op.target === "merchants") return { data: merchantARow, error: null };
+      if (op.kind === "rpc") {
+        return {
+          data: [{ ...receiptRow, extraction_status: "needs_review" }],
+          error: null,
+        };
+      }
+      return { data: receiptRow, error: null };
+    });
+    const okRes = await extractReceiptSuggestionForMerchant(
+      okDb.client,
+      createFakeDownloadStorage(imgBlob),
+      IDENTITY_A,
+      RECEIPT_ID,
+      {
+        aiConfig,
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: '{"merchantLabel":"Bean Supplier","receiptDate":"2026-05-10","totalMinor":50000,"currency":"ETB","notes":"Looks clear"}',
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+      },
+    );
+    assert.equal(okRes.ok, true);
+    if (okRes.ok) {
+      assert.equal(okRes.data.unconfirmed, true);
+      assert.equal(okRes.data.receipt.extractionStatus, "needs_review");
+      assert.equal(okRes.data.suggestion.totalMinor, 50000);
+    }
+    const okRpc = okDb.ops.find((op) => op.kind === "rpc");
+    assert.equal(okRpc?.target, "record_receipt_extraction_result");
+    assert.equal((okRpc?.payload as Record<string, unknown>).p_extraction_status, "needs_review");
+
+    // Failed extraction records 'failed' status via RPC
+    const failDb = createFakeDbClient((op) => {
+      if (op.target === "merchants") return { data: merchantARow, error: null };
+      if (op.kind === "rpc") return { data: [{ ...receiptRow, extraction_status: "failed" }], error: null };
+      return { data: receiptRow, error: null };
+    });
+    const failRes = await extractReceiptSuggestionForMerchant(
+      failDb.client,
+      createFakeDownloadStorage(imgBlob),
+      IDENTITY_A,
+      RECEIPT_ID,
+      {
+        aiConfig,
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({ choices: [{ message: { content: "garbage" } }] }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+      },
+    );
+    assert.equal(failRes.ok, false);
+    if (!failRes.ok) assert.equal(failRes.error.status, 422);
+    const failRpc = failDb.ops.find((op) => op.kind === "rpc");
+    assert.equal(failRpc?.target, "record_receipt_extraction_result");
+    assert.equal((failRpc?.payload as Record<string, unknown>).p_extraction_status, "failed");
   });
 });

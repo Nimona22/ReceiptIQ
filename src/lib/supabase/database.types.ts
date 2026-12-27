@@ -395,6 +395,29 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      record_receipt_extraction_result: {
+        Args: {
+          p_receipt_id: string;
+          p_extraction_status: "needs_review" | "failed";
+          p_merchant_label?: string | null;
+          p_receipt_date?: string | null;
+          p_total_minor?: number | null;
+          p_currency?: string | null;
+        };
+        Returns: {
+          id: string;
+          merchant_id: string | null;
+          owner_user_id: string;
+          storage_object_path: string;
+          merchant_label: string | null;
+          receipt_date: string | null;
+          total_minor: number | null;
+          currency: string | null;
+          extraction_status: ReceiptExtractionStatus;
+          created_at: string;
+          updated_at: string;
+        }[];
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

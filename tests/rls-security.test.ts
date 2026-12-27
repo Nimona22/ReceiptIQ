@@ -463,11 +463,13 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         anon_review: boolean;
         anon_manual_tx: boolean;
         anon_confirm_receipt: boolean;
+        anon_extract_receipt: boolean;
         auth_lookup: boolean;
         auth_submit: boolean;
         auth_review: boolean;
         auth_manual_tx: boolean;
         auth_confirm_receipt: boolean;
+        auth_extract_receipt: boolean;
         old_submit_exists: boolean;
       }>(
         `select
@@ -476,11 +478,13 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
            has_function_privilege('anon', 'public.review_payment_submission(uuid,text,text)', 'EXECUTE') as anon_review,
            has_function_privilege('anon', 'public.create_manual_transaction(text,text,bigint,text,text,timestamptz)', 'EXECUTE') as anon_manual_tx,
            has_function_privilege('anon', 'public.confirm_receipt_fields(uuid,text,date,bigint,text)', 'EXECUTE') as anon_confirm_receipt,
+           has_function_privilege('anon', 'public.record_receipt_extraction_result(uuid,text,text,date,bigint,text)', 'EXECUTE') as anon_extract_receipt,
            has_function_privilege('authenticated', 'public.get_public_payment_request(text)', 'EXECUTE') as auth_lookup,
            has_function_privilege('authenticated', 'public.submit_payment_reference(text,text,text,bigint,text,text,text)', 'EXECUTE') as auth_submit,
            has_function_privilege('authenticated', 'public.review_payment_submission(uuid,text,text)', 'EXECUTE') as auth_review,
            has_function_privilege('authenticated', 'public.create_manual_transaction(text,text,bigint,text,text,timestamptz)', 'EXECUTE') as auth_manual_tx,
            has_function_privilege('authenticated', 'public.confirm_receipt_fields(uuid,text,date,bigint,text)', 'EXECUTE') as auth_confirm_receipt,
+           has_function_privilege('authenticated', 'public.record_receipt_extraction_result(uuid,text,text,date,bigint,text)', 'EXECUTE') as auth_extract_receipt,
            (to_regprocedure('public.submit_payment_reference(text,text,text,bigint,text,text)') is not null) as old_submit_exists`,
       );
       assert.deepEqual(functionPrivileges.rows[0], {
@@ -489,11 +493,13 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         anon_review: false,
         anon_manual_tx: false,
         anon_confirm_receipt: false,
+        anon_extract_receipt: false,
         auth_lookup: true,
         auth_submit: true,
         auth_review: true,
         auth_manual_tx: true,
         auth_confirm_receipt: true,
+        auth_extract_receipt: true,
         old_submit_exists: false,
       });
     });
@@ -2148,6 +2154,147 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       assert.deepEqual(
         audits.rows.map((r) => r.action),
         ["receipt.fields_updated", "receipt.fields_confirmed"],
+      );
+    });
+  });
+
+  it("record_receipt_extraction_result: enforces ownership, bans confirmed, preserves fields on failed, and audits atomically", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Alice");
+      await seedProfile(db, USER_B, "Bob");
+      const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
+      await seedMerchant(db, USER_B, "Bob Shop");
+
+      const recRes = await asUser(db, USER_A, (tx) =>
+        tx.query<{ id: string }>(
+          `insert into public.receipts (merchant_id, owner_user_id, storage_object_path)
+           values ($1, $2, $3) returning id`,
+          [merchantA, USER_A, `receipts/${merchantA}/ext1.jpg`],
+        ),
+      );
+      const receiptId = recRes.rows[0]?.id;
+      assert.ok(receiptId);
+
+      // anon cannot call the extraction RPC.
+      await expectReject(
+        asAnon(db, (tx) =>
+          tx.query("select * from public.record_receipt_extraction_result($1, 'needs_review', 'Shop', '2026-05-01', 1000, 'ETB')", [
+            receiptId,
+          ]),
+        ),
+        /permission denied/i,
+      );
+
+      // Merchant B cannot record extraction on Merchant A's receipt.
+      await expectReject(
+        asUser(db, USER_B, (tx) =>
+          tx.query("select * from public.record_receipt_extraction_result($1, 'needs_review', 'Evil', '2026-05-01', 1000, 'ETB')", [
+            receiptId,
+          ]),
+        ),
+        /not authorized/i,
+      );
+
+      // AI extraction can never set status to 'confirmed'.
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query("select * from public.record_receipt_extraction_result($1, 'confirmed', 'Shop', '2026-05-01', 1000, 'ETB')", [
+            receiptId,
+          ]),
+        ),
+        /needs_review or failed/i,
+      );
+
+      // Valid suggestion writes fields + needs_review + audit event.
+      const suggested = await asUser(db, USER_A, (tx) =>
+        tx.query<{
+          extraction_status: string;
+          merchant_label: string | null;
+          total_minor: string | number | null;
+          currency: string | null;
+        }>(
+          "select * from public.record_receipt_extraction_result($1, 'needs_review', '  Suggested Mart  ', '2026-05-14', 24500, 'etb')",
+          [receiptId],
+        ),
+      );
+      assert.equal(suggested.rows[0]?.extraction_status, "needs_review");
+      assert.equal(suggested.rows[0]?.merchant_label, "Suggested Mart");
+      assert.equal(Number(suggested.rows[0]?.total_minor), 24500);
+      assert.equal(suggested.rows[0]?.currency, "ETB");
+
+      // Failed attempt sets status='failed' while preserving existing fields.
+      const failed = await asUser(db, USER_A, (tx) =>
+        tx.query<{
+          extraction_status: string;
+          merchant_label: string | null;
+          total_minor: string | number | null;
+          currency: string | null;
+        }>(
+          "select * from public.record_receipt_extraction_result($1, 'failed', null, null, null, null)",
+          [receiptId],
+        ),
+      );
+      assert.equal(failed.rows[0]?.extraction_status, "failed");
+      assert.equal(failed.rows[0]?.merchant_label, "Suggested Mart");
+      assert.equal(Number(failed.rows[0]?.total_minor), 24500);
+      assert.equal(failed.rows[0]?.currency, "ETB");
+
+      // Audit events recorded atomically.
+      const audits = await db.query<{ action: string }>(
+        "select action from public.audit_events where entity_id = $1 order by created_at",
+        [receiptId],
+      );
+      assert.deepEqual(
+        audits.rows.map((r) => r.action),
+        ["receipt.extraction_suggested", "receipt.extraction_failed"],
+      );
+
+      // Atomicity: audit failure rolls back extraction update.
+      await db.exec(`
+        create or replace function public.test_fail_extract_audit()
+        returns trigger language plpgsql as $$
+        begin raise exception 'simulated extraction audit failure' using errcode = 'P0001'; end;
+        $$;
+        create trigger test_fail_extract_audit
+        before insert on public.audit_events
+        for each row execute function public.test_fail_extract_audit();
+      `);
+      try {
+        await expectReject(
+          asUser(db, USER_A, (tx) =>
+            tx.query("select * from public.record_receipt_extraction_result($1, 'needs_review', 'Rollback Mart', '2026-05-15', 9900, 'ETB')", [
+              receiptId,
+            ]),
+          ),
+          /simulated extraction audit failure/i,
+        );
+      } finally {
+        await db.exec(
+          "drop trigger if exists test_fail_extract_audit on public.audit_events; drop function if exists public.test_fail_extract_audit();",
+        );
+      }
+      const afterRollback = await db.query<{ merchant_label: string; extraction_status: string }>(
+        "select merchant_label, extraction_status from public.receipts where id = $1",
+        [receiptId],
+      );
+      assert.deepEqual(afterRollback.rows[0], {
+        merchant_label: "Suggested Mart",
+        extraction_status: "failed",
+      });
+
+      // After human confirmation, extraction RPC must refuse to overwrite it.
+      await asUser(db, USER_A, (tx) =>
+        tx.query("select * from public.confirm_receipt_fields($1, 'Final Mart', '2026-05-14', 24500, 'ETB')", [
+          receiptId,
+        ]),
+      );
+      await expectReject(
+        asUser(db, USER_A, (tx) =>
+          tx.query("select * from public.record_receipt_extraction_result($1, 'needs_review', 'Overwrite', '2026-05-15', 100, 'ETB')", [
+            receiptId,
+          ]),
+        ),
+        /already been confirmed/i,
       );
     });
   });

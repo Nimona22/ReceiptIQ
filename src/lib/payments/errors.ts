@@ -4,12 +4,13 @@ export type ApiErrorCode =
   | "FORBIDDEN"
   | "NOT_FOUND"
   | "CONFLICT"
+  | "UNPROCESSABLE_ENTITY"
   | "RATE_LIMITED"
   | "SERVICE_UNAVAILABLE"
   | "INTERNAL_ERROR";
 
 export type ServiceError = {
-  status: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 503;
+  status: 400 | 401 | 403 | 404 | 409 | 422 | 429 | 500 | 503;
   code: ApiErrorCode;
   message: string;
   retryAfterSeconds?: number;
@@ -113,6 +114,10 @@ const SAFE_VALIDATION_PATTERNS: ReadonlyArray<{ match: RegExp; message: string }
     match: /total amount must be greater than zero/i,
     message: "Total amount must be greater than zero.",
   },
+  {
+    match: /extraction status must be needs_review or failed/i,
+    message: 'Extraction status must be "needs_review" or "failed".',
+  },
 ];
 
 const SAFE_CONFLICT_PATTERNS: ReadonlyArray<{ match: RegExp; message: string }> = [
@@ -128,6 +133,10 @@ const SAFE_CONFLICT_PATTERNS: ReadonlyArray<{ match: RegExp; message: string }> 
   {
     match: /payment request is not open for review/i,
     message: "This payment request is not open for review.",
+  },
+  {
+    match: /already been confirmed/i,
+    message: "This receipt has already been confirmed.",
   },
 ];
 

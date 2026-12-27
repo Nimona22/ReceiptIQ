@@ -14,6 +14,13 @@ import {
 import { uuidSchema } from "../payments/validation";
 import type { Database, ReceiptExtractionStatus } from "../supabase/database.types";
 import {
+  extractReceiptWithAi,
+  getAiExtractorConfig,
+  resolveExtractableImageContentType,
+  type AiExtractorConfig,
+  type ReceiptExtractionSuggestion,
+} from "./extractor";
+import {
   confirmReceiptFieldsSchema,
   createReceiptSchema,
   firstValidationMessage,
@@ -60,6 +67,25 @@ export type ReceiptDetailResponseDTO = {
   receipt: ReceiptDTO;
   signedViewUrl: string | null;
   signedViewUrlExpiresInSeconds: number | null;
+};
+
+export type ReceiptDownloadStorageBucketClient = {
+  download(path: string): Promise<{
+    data: Blob | null;
+    error: { message?: string } | null;
+  }>;
+};
+
+export type ReceiptDownloadStorageClient = {
+  storage: {
+    from(bucket: string): ReceiptDownloadStorageBucketClient;
+  };
+};
+
+export type ExtractReceiptResponseDTO = {
+  receipt: ReceiptDTO;
+  suggestion: ReceiptExtractionSuggestion;
+  unconfirmed: true;
 };
 
 const RECEIPT_COLUMNS =
@@ -323,4 +349,154 @@ export async function confirmReceiptFieldsForMerchant(
   }
 
   return { ok: true, data: mapReceipt(row) };
+}
+
+export async function extractReceiptSuggestionForMerchant(
+  client: ReceiptsClient,
+  storageClient: ReceiptDownloadStorageClient,
+  identity: Pick<VerifiedIdentity, "userId">,
+  rawReceiptId: string,
+  options: {
+    aiConfig?: AiExtractorConfig | null;
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+  } = {},
+): Promise<ServiceResult<ExtractReceiptResponseDTO>> {
+  const parsedId = uuidSchema.safeParse(rawReceiptId);
+  if (!parsedId.success) {
+    return fail(400, "BAD_REQUEST", firstValidationMessage(parsedId.error));
+  }
+
+  const merchantResult = await resolveOwnedMerchant(client, identity);
+  if (!merchantResult.ok) return merchantResult;
+
+  const { data: receiptRow, error: fetchError } = await client
+    .from("receipts")
+    .select(RECEIPT_COLUMNS)
+    .eq("id", parsedId.data)
+    .eq("merchant_id", merchantResult.data.id)
+    .maybeSingle();
+
+  if (fetchError) {
+    return {
+      ok: false,
+      error: mapDatabaseQueryError(fetchError, "We couldn't load this receipt."),
+    };
+  }
+
+  if (!receiptRow) {
+    return fail(404, "NOT_FOUND", "Receipt not found.");
+  }
+
+  if (receiptRow.extraction_status === "confirmed") {
+    return fail(
+      409,
+      "CONFLICT",
+      "This receipt has already been confirmed. Edit its fields manually if needed.",
+    );
+  }
+
+  const aiConfig =
+    options.aiConfig === undefined ? getAiExtractorConfig() : options.aiConfig;
+  if (!aiConfig) {
+    return fail(
+      503,
+      "SERVICE_UNAVAILABLE",
+      "AI extraction is not configured; enter receipt details manually.",
+    );
+  }
+
+  const pathImageType = resolveExtractableImageContentType(receiptRow.storage_object_path);
+  if (!pathImageType) {
+    return fail(
+      422,
+      "UNPROCESSABLE_ENTITY",
+      "Automatic extraction supports JPEG, PNG, and WebP images only. Enter PDF receipt details manually.",
+    );
+  }
+
+  const downloadResult = await storageClient.storage
+    .from(RECEIPT_UPLOADS_BUCKET)
+    .download(receiptRow.storage_object_path);
+
+  if (downloadResult.error || !downloadResult.data) {
+    return fail(
+      404,
+      "NOT_FOUND",
+      "The receipt file could not be loaded for extraction. Upload it again or enter details manually.",
+    );
+  }
+
+  const verifiedImageType = resolveExtractableImageContentType(
+    receiptRow.storage_object_path,
+    downloadResult.data.type,
+  );
+  if (!verifiedImageType) {
+    return fail(
+      422,
+      "UNPROCESSABLE_ENTITY",
+      "Automatic extraction supports JPEG, PNG, and WebP images only. Enter PDF receipt details manually.",
+    );
+  }
+
+  const imageBytes = new Uint8Array(await downloadResult.data.arrayBuffer());
+  if (imageBytes.byteLength <= 0 || imageBytes.byteLength > MAX_RECEIPT_FILE_SIZE_BYTES) {
+    return fail(
+      422,
+      "UNPROCESSABLE_ENTITY",
+      "Receipt file size is unsupported for extraction. Enter receipt details manually.",
+    );
+  }
+
+  const extraction = await extractReceiptWithAi({
+    imageBytes,
+    contentType: verifiedImageType,
+    config: aiConfig,
+    fetchImpl: options.fetchImpl,
+    timeoutMs: options.timeoutMs,
+  });
+
+  if (!extraction.ok) {
+    // Best-effort record of 'failed' status (preserves existing receipt fields).
+    await client.rpc("record_receipt_extraction_result", {
+      p_receipt_id: receiptRow.id,
+      p_extraction_status: "failed",
+    });
+
+    const status = extraction.reason === "timeout" || extraction.reason === "upstream_error"
+      ? 503
+      : 422;
+    const code = status === 503 ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_ENTITY";
+    return fail(status, code, extraction.message);
+  }
+
+  const { data: rpcData, error: rpcError } = await client.rpc(
+    "record_receipt_extraction_result",
+    {
+      p_receipt_id: receiptRow.id,
+      p_extraction_status: "needs_review",
+      p_merchant_label: extraction.suggestion.merchantLabel,
+      p_receipt_date: extraction.suggestion.receiptDate,
+      p_total_minor: extraction.suggestion.totalMinor,
+      p_currency: extraction.suggestion.currency,
+    },
+  );
+
+  if (rpcError) {
+    return { ok: false, error: mapWorkflowRpcError(rpcError, "receipt") };
+  }
+
+  const updatedRow = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+  if (!updatedRow) {
+    return fail(500, "INTERNAL_ERROR", "We couldn't save the extraction suggestion.");
+  }
+
+  return {
+    ok: true,
+    data: {
+      receipt: mapReceipt(updatedRow),
+      suggestion: extraction.suggestion,
+      unconfirmed: true,
+    },
+  };
 }
