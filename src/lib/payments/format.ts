@@ -1,4 +1,4 @@
-import { MAX_AMOUNT_BIRR, type RequestStatus } from "@/lib/demo-domain";
+import { MAX_AMOUNT_BIRR, type RequestStatus } from "../demo-domain";
 
 const TERMINAL_REQUEST_STATUSES: ReadonlySet<string> = new Set([
   "verified",
@@ -51,7 +51,7 @@ export function parseDecimalToMinorUnits(
     return { ok: false, message: "Enter a positive amount with up to 2 decimal places." };
   }
 
-  const [wholePart, fracPart = ""] = trimmed.split(".");
+  const [wholePart = "", fracPart = ""] = trimmed.split(".");
   const normalizedWhole = BigInt(wholePart);
   const normalizedFrac = BigInt(fracPart.padEnd(2, "0"));
   const minorBig = normalizedWhole * BigInt(100) + normalizedFrac;

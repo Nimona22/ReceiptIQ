@@ -1,3 +1,4 @@
+import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./database.types";
 
@@ -16,7 +17,7 @@ export type SupabaseAdminConfig = {
 };
 
 function assertServerRuntime() {
-  if (typeof window !== "undefined") {
+  if ("window" in globalThis && typeof globalThis.window !== "undefined") {
     throw new Error("Supabase admin client can only be used on the server.");
   }
 }
@@ -28,7 +29,7 @@ function assertSecretKey(key: string) {
 
   // If a JWT-formatted key is provided, reject an anon key by mistake.
   const parts = key.split(".");
-  if (parts.length === 3 && typeof Buffer !== "undefined") {
+  if (parts.length === 3 && parts[1] && typeof Buffer !== "undefined") {
     try {
       const payloadJson = Buffer.from(parts[1], "base64url").toString("utf8");
       const payload = JSON.parse(payloadJson) as { role?: unknown };

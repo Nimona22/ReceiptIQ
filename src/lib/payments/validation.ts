@@ -59,12 +59,12 @@ export const transactionTypeSchema = z.enum(["income", "expense"]);
 export const transactionSourceSchema = z.enum(["manual", "receipt", "payment_provider"]);
 
 export const uuidSchema = z
-  .string({ required_error: "A valid UUID is required." })
+  .string({ error: "A valid UUID is required." })
   .trim()
   .uuid("Enter a valid identifier.");
 
 export const publicCodeSchema = z
-  .string({ required_error: "Payment request code is required." })
+  .string({ error: "Payment request code is required." })
   .trim()
   .min(1, "Payment request code is required.")
   .max(MAX_PUBLIC_CODE_LENGTH, `Payment request code must be ${MAX_PUBLIC_CODE_LENGTH} characters or fewer.`)
@@ -72,8 +72,7 @@ export const publicCodeSchema = z
 
 export const currencySchema = z
   .string({
-    required_error: "Currency code is required.",
-    invalid_type_error: "Currency must be a 3-letter uppercase ISO code.",
+    error: (issue) => issue.input === undefined ? "Currency code is required." : "Currency must be a 3-letter uppercase ISO code.",
   })
   .trim()
   .toUpperCase()
@@ -81,8 +80,7 @@ export const currencySchema = z
 
 export const amountMinorSchema = z
   .number({
-    required_error: "Amount in minor units is required.",
-    invalid_type_error: "Amount must be a positive integer in minor units.",
+    error: (issue) => issue.input === undefined ? "Amount in minor units is required." : "Amount must be a positive integer in minor units.",
   })
   .int("Amount must be an integer in minor units.")
   .safe("Amount exceeds the safe integer range.")
@@ -124,9 +122,7 @@ export const evidenceObjectPathSchema = z.preprocess(
 );
 
 export const evidenceContentTypeSchema = z.enum(ALLOWED_EVIDENCE_CONTENT_TYPES, {
-  errorMap: () => ({
-    message: "Only JPEG, PNG, WebP images and PDF files are allowed.",
-  }),
+  error: "Only JPEG, PNG, WebP images and PDF files are allowed.",
 });
 
 export const createEvidenceUploadUrlSchema = z
@@ -137,8 +133,7 @@ export const createEvidenceUploadUrlSchema = z
     ),
     fileSizeBytes: z
       .number({
-        required_error: "File size in bytes is required.",
-        invalid_type_error: "File size must be a positive integer in bytes.",
+        error: (issue) => issue.input === undefined ? "File size in bytes is required." : "File size must be a positive integer in bytes.",
       })
       .int("File size must be an integer in bytes.")
       .safe("File size exceeds the safe integer range.")
@@ -151,7 +146,7 @@ export const createEvidenceUploadUrlSchema = z
   .strict();
 
 export const idempotencyKeySchema = z
-  .string({ invalid_type_error: "Invalid Idempotency-Key header." })
+  .string({ error: "Invalid Idempotency-Key header." })
   .trim()
   .min(1, "Idempotency-Key header cannot be empty.")
   .max(
@@ -168,7 +163,7 @@ export const isoDateTimeSchema = z
 export const createPaymentRequestSchema = z
   .object({
     description: z
-      .string({ required_error: "Description is required." })
+      .string({ error: "Description is required." })
       .trim()
       .min(1, "Add a short description for this payment request.")
       .max(MAX_DESCRIPTION_LENGTH, `Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.`),
@@ -181,12 +176,12 @@ export const createPaymentRequestSchema = z
 export const submitPaymentReferenceSchema = z
   .object({
     providerName: z
-      .string({ required_error: "Provider name is required." })
+      .string({ error: "Provider name is required." })
       .trim()
       .min(1, "Provider name is required.")
       .max(MAX_PROVIDER_NAME_LENGTH, `Provider name must be ${MAX_PROVIDER_NAME_LENGTH} characters or fewer.`),
     transactionReference: z
-      .string({ required_error: "Transaction reference is required." })
+      .string({ error: "Transaction reference is required." })
       .trim()
       .min(1, "Transaction reference is required.")
       .max(
@@ -202,10 +197,7 @@ export const submitPaymentReferenceSchema = z
 export const reviewSubmissionSchema = z
   .object({
     decision: z.enum(["manually_confirmed", "rejected"], {
-      errorMap: () => ({
-        message:
-          'Only "manually_confirmed" or "rejected" are allowed. "verified" is reserved for payment-provider confirmation.',
-      }),
+      error: 'Only "manually_confirmed" or "rejected" are allowed. "verified" is reserved for payment-provider confirmation.',
     }),
     reason: z.preprocess(
       emptyToNull,
@@ -219,7 +211,7 @@ export const reviewSubmissionSchema = z
   .superRefine((value, ctx) => {
     if (value.decision === "rejected" && !value.reason) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["reason"],
         message: "A rejection reason is required.",
       });
@@ -229,7 +221,7 @@ export const reviewSubmissionSchema = z
 const pageSchema = z.preprocess(
   parseStrictPositiveInt,
   z
-    .number({ invalid_type_error: "page must be a positive integer." })
+    .number({ error: "page must be a positive integer." })
     .int("page must be a positive integer.")
     .min(1, "page must be at least 1.")
     .max(MAX_PAGE, `page must be ${MAX_PAGE} or fewer.`)
@@ -239,7 +231,7 @@ const pageSchema = z.preprocess(
 const pageSizeSchema = z.preprocess(
   parseStrictPositiveInt,
   z
-    .number({ invalid_type_error: "pageSize must be a positive integer." })
+    .number({ error: "pageSize must be a positive integer." })
     .int("pageSize must be a positive integer.")
     .min(1, "pageSize must be at least 1.")
     .max(MAX_PAGE_SIZE, `pageSize must be ${MAX_PAGE_SIZE} or fewer.`)
@@ -284,7 +276,7 @@ export const listTransactionsQuerySchema = z
   .superRefine((value, ctx) => {
     if (value.from && value.to && Date.parse(value.from) > Date.parse(value.to)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["from"],
         message: "'from' timestamp must be before or equal to 'to'.",
       });
@@ -301,7 +293,7 @@ export const reportsSummaryQuerySchema = z
   .superRefine((value, ctx) => {
     if (value.from && value.to && Date.parse(value.from) > Date.parse(value.to)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["from"],
         message: "'from' timestamp must be before or equal to 'to'.",
       });
@@ -312,7 +304,7 @@ export const createManualTransactionSchema = z
   .object({
     transactionType: transactionTypeSchema,
     description: z
-      .string({ required_error: "Description is required." })
+      .string({ error: "Description is required." })
       .trim()
       .min(1, "Add a description for this transaction.")
       .max(MAX_DESCRIPTION_LENGTH, `Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.`),

@@ -51,6 +51,7 @@ export function ConfirmDialog({
       };
     }
     if (!open && dialog.open) dialog.close();
+    return undefined;
   }, [open]);
 
   return (

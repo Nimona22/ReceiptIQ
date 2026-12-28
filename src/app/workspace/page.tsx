@@ -204,6 +204,9 @@ export default async function WorkspacePage() {
             <Link className="button button-secondary" href="/receipts">
               Receipts
             </Link>
+            <Link className="button button-secondary" href="/reports">
+              Reports
+            </Link>
             <Link className="button button-secondary" href="/requests/new">
               New request
             </Link>

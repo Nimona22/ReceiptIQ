@@ -1,3 +1,4 @@
+import "server-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -46,7 +47,7 @@ function emptyToNull(value: unknown): unknown {
 export const providerWebhookPayloadSchema = z
   .object({
     eventId: z
-      .string({ required_error: "eventId is required." })
+      .string({ error: "eventId is required." })
       .trim()
       .min(1, "eventId is required.")
       .max(MAX_EVENT_ID_LENGTH, `eventId must be ${MAX_EVENT_ID_LENGTH} characters or fewer.`),
@@ -54,9 +55,7 @@ export const providerWebhookPayloadSchema = z
     amountMinor: amountMinorSchema,
     currency: currencySchema,
     settlementState: z.enum(["pending", "settled", "failed", "reversed"], {
-      errorMap: () => ({
-        message: 'settlementState must be "pending", "settled", "failed", or "reversed".',
-      }),
+      error: 'settlementState must be "pending", "settled", "failed", or "reversed".',
     }),
     providerReference: z
       .preprocess(

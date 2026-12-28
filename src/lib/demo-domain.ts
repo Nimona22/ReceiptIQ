@@ -83,7 +83,7 @@ export const CreateRequestInputSchema = z.object({
     .min(1, "Add a short description for this request.")
     .max(100, "Description must be 100 characters or fewer."),
   amountBirr: z
-    .number({ invalid_type_error: "Enter a valid amount greater than 0 ETB." })
+    .number({ error: "Enter a valid amount greater than 0 ETB." })
     .finite("Enter a valid amount greater than 0 ETB.")
     .positive("Enter a valid amount greater than 0 ETB.")
     .max(MAX_AMOUNT_BIRR, `Amount must not exceed ${MAX_AMOUNT_BIRR.toLocaleString("en-US")} ETB.`),
@@ -113,7 +113,7 @@ export const SubmitPaymentInputSchema = z.object({
     .min(1, "Enter a transaction reference.")
     .max(120, "Transaction reference must be 120 characters or fewer."),
   amountBirr: z
-    .number({ invalid_type_error: "Enter a valid amount greater than 0 ETB." })
+    .number({ error: "Enter a valid amount greater than 0 ETB." })
     .finite("Enter a valid amount greater than 0 ETB.")
     .positive("Enter a valid amount greater than 0 ETB.")
     .max(MAX_AMOUNT_BIRR, `Amount must not exceed ${MAX_AMOUNT_BIRR.toLocaleString("en-US")} ETB.`),

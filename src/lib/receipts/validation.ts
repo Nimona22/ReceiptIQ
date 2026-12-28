@@ -61,6 +61,7 @@ export const receiptDateSchema = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Receipt date must use YYYY-MM-DD format.")
   .refine((value) => {
     const [year, month, day] = value.split("-").map(Number);
+    if (!year || !month || !day) return false;
     const dt = new Date(Date.UTC(year, month - 1, day));
     return (
       dt.getUTCFullYear() === year &&
@@ -96,7 +97,7 @@ export const createReceiptSchema = createEvidenceUploadUrlSchema
   .superRefine((value, ctx) => {
     if (value.totalMinor !== null && !value.currency) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["currency"],
         message: "Currency is required when total amount is provided.",
       });
@@ -109,7 +110,7 @@ export const confirmReceiptFieldsSchema = z
   .superRefine((value, ctx) => {
     if (value.totalMinor !== null && !value.currency) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["currency"],
         message: "Currency is required when total amount is provided.",
       });
@@ -119,7 +120,7 @@ export const confirmReceiptFieldsSchema = z
 const pageSchema = z.preprocess(
   parseStrictPositiveInt,
   z
-    .number({ invalid_type_error: "page must be a positive integer." })
+    .number({ error: "page must be a positive integer." })
     .int("page must be a positive integer.")
     .min(1, "page must be at least 1.")
     .max(MAX_PAGE, `page must be ${MAX_PAGE} or fewer.`)
@@ -129,7 +130,7 @@ const pageSchema = z.preprocess(
 const pageSizeSchema = z.preprocess(
   parseStrictPositiveInt,
   z
-    .number({ invalid_type_error: "pageSize must be a positive integer." })
+    .number({ error: "pageSize must be a positive integer." })
     .int("pageSize must be a positive integer.")
     .min(1, "pageSize must be at least 1.")
     .max(MAX_PAGE_SIZE, `pageSize must be ${MAX_PAGE_SIZE} or fewer.`)

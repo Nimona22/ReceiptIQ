@@ -1,3 +1,4 @@
+import "server-only";
 import { z } from "zod";
 import { amountMinorSchema, currencySchema } from "../payments/validation";
 import { receiptDateSchema } from "./validation";
@@ -145,7 +146,7 @@ export function extractJsonTextFromModelContent(rawContent: string): string | nu
   if (!trimmed) return null;
 
   const fencedMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  return fencedMatch ? fencedMatch[1].trim() : trimmed;
+  return fencedMatch?.[1]?.trim() ?? trimmed;
 }
 
 const SYSTEM_PROMPT = [
@@ -250,15 +251,9 @@ export async function extractReceiptWithAi(params: {
     };
   }
 
-  const rawContent =
-    body !== null &&
-    typeof body === "object" &&
-    "choices" in body &&
-    Array.isArray((body as { choices?: unknown }).choices) &&
-    typeof (body as { choices: Array<{ message?: { content?: unknown } }> }).choices[0]?.message
-      ?.content === "string"
-      ? (body as { choices: Array<{ message: { content: string } }> }).choices[0].message.content
-      : null;
+  const firstChoice = body && typeof body === "object" && "choices" in body && Array.isArray(body.choices)
+    ? body.choices[0] : null;
+  const rawContent = typeof firstChoice?.message?.content === "string" ? firstChoice.message.content : null;
 
   if (!rawContent) {
     return {

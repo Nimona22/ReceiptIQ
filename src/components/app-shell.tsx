@@ -14,13 +14,14 @@ import {
   UserIcon,
   InfoIcon,
   ReceiptTextIcon,
+  TrendingUpIcon,
   XIcon,
   type IconComponent,
 } from "@/components/icons";
 
 type AppShellProps = {
   children: ReactNode;
-  active: "dashboard" | "requests" | "review" | "transactions" | "receipts";
+  active: "dashboard" | "requests" | "review" | "transactions" | "receipts" | "reports";
   title: string;
   description: ReactNode;
   action?: ReactNode;
@@ -43,6 +44,7 @@ const navigation: ReadonlyArray<{
   { href: "/review", label: "Review queue", key: "review", icon: ListChecksIcon },
   { href: "/transactions", label: "Transactions", key: "transactions", icon: BanknoteIcon },
   { href: "/receipts", label: "Receipts", key: "receipts", icon: InboxIcon },
+  { href: "/reports", label: "Reports", key: "reports", icon: TrendingUpIcon },
 ];
 
 function initialsForSidebar(name: string): string {
@@ -182,9 +184,9 @@ export function AppShell({
           'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
         ),
       ).filter((element) => element.getClientRects().length > 0);
-      if (focusable.length === 0) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
+      if (!first || !last) return;
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();

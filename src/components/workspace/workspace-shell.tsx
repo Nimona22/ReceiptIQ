@@ -10,6 +10,7 @@ const workspaceNavLinks = [
   { href: "/review", label: "Review" },
   { href: "/transactions", label: "Transactions" },
   { href: "/receipts", label: "Receipts" },
+  { href: "/reports", label: "Reports" },
 ] as const;
 
 export function WorkspaceShell({ email, children }: { email: string | null; children: ReactNode }) {
