@@ -5,7 +5,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Engraving } from "@/components/brand";
 import { AppShell } from "@/components/app-shell";
-import { ArrowRightIcon, CircleAlertIcon, ReceiptTextIcon } from "@/components/icons";
+import { CircleAlertIcon, ReceiptTextIcon } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
 import { MAX_AMOUNT_BIRR, countAwaitingReview, formatETB } from "@/lib/demo-store";
 import { useDemoStore } from "@/lib/use-demo-store";
@@ -269,15 +269,14 @@ export function DemoNewRequestView() {
             </Link>
             <button className="button button-primary" type="submit">
               Create request
-              <ArrowRightIcon size={16} />
             </button>
           </div>
         </form>
 
         <aside className="side-help" aria-labelledby="next-steps-title">
-          <div className="preview-card" aria-live="polite">
+          <div className="preview-card voucher-fold" aria-live="polite">
             <Engraving />
-            <h2 id="next-steps-title">Request preview</h2>
+            <h2 id="next-steps-title">Customer payment slip preview</h2>
             <strong>{previewAmountMinor ? formatETB(previewAmountMinor) : "ETB 0.00"}</strong>
             <p className="preview-desc">{description.trim() || "Your description"}</p>
             <span className="preview-status">
@@ -285,15 +284,17 @@ export function DemoNewRequestView() {
             </span>
             <small className="preview-expiry">{expiryText}</small>
           </div>
-
-          <h3>After you create the link</h3>
-          <ol className="next-steps">
-            <li>Open the customer link in another tab of this browser.</li>
-            <li>Submit a fictional payment reference. No money moves in the demo.</li>
-            <li>
-              Compare the details with your records before confirming or rejecting the submission.
-            </li>
-          </ol>
+          <div className="voucher-tear" aria-hidden="true" />
+          <div className="side-help-body">
+            <h3>After you create the link</h3>
+            <ol className="next-steps">
+              <li>Open the customer link in another tab of this browser.</li>
+              <li>Submit a fictional payment reference. No money moves in the demo.</li>
+              <li>
+                Compare the details with your records before confirming or rejecting the submission.
+              </li>
+            </ol>
+          </div>
         </aside>
       </div>
     </AppShell>

@@ -233,9 +233,19 @@ export function DemoReviewView() {
                   </div>
 
                   <div className="review-details">
-                    <div className="review-amount">
-                      {formatETB(submission.amountMinor)}
-                      <small>Submitted amount</small>
+                    <div className="review-amount-strip">
+                      <div className="review-amount-block">
+                        <small>Submitted amount</small>
+                        <strong className="review-amount-value">
+                          {formatETB(submission.amountMinor)}
+                        </strong>
+                      </div>
+                      <div className="review-amount-block">
+                        <small>Requested amount</small>
+                        <span className="review-amount-expected">
+                          {formatETB(request.amountMinor)}
+                        </span>
+                      </div>
                     </div>
 
                     <dl className="detail-grid">

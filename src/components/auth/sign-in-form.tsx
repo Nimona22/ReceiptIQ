@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef } from "react";
 import { signInAction } from "@/app/auth/actions";
-import { ArrowRightIcon, CircleAlertIcon } from "@/components/icons";
+import { CircleAlertIcon } from "@/components/icons";
 import { PasswordInput } from "@/components/ui/password-input";
 import { INITIAL_FORM_STATE } from "@/lib/auth/form-state";
 
@@ -63,7 +63,6 @@ export function SignInForm({ next }: { next: string }) {
         disabled={pending}
       >
         {pending ? "Signing in…" : "Sign in"}
-        {pending ? null : <ArrowRightIcon size={16} />}
       </button>
 
       <p className="auth-switch">

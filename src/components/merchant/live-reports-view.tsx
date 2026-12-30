@@ -292,7 +292,7 @@ export function LiveReportsView({ context }: { context: LiveMerchantContext }) {
         </form>
 
         {filterError ? (
-          <p className="field-error" role="alert">
+          <p className="field-error reports-filter-error" role="alert">
             <CircleAlertIcon size={15} aria-hidden="true" />
             <span>{filterError}</span>
           </p>

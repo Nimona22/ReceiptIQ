@@ -12,7 +12,6 @@ import {
   ListChecksIcon,
   MenuIcon,
   UserIcon,
-  InfoIcon,
   ReceiptTextIcon,
   TrendingUpIcon,
   XIcon,
@@ -303,7 +302,10 @@ export function AppShell({
       <div className="main-area" inert={menuOpen}>
         <main id="main-content" className="page-content" tabIndex={-1}>
           <div className="demo-notice" role="note">
-            <InfoIcon size={17} />
+            <span
+              className={mode === "live" ? "notice-dot notice-dot-live" : "notice-dot"}
+              aria-hidden="true"
+            />
             {mode === "live" ? (
               <p>
                 <strong>Manual review mode</strong> Stored in your merchant workspace. Only a

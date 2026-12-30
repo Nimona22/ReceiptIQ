@@ -5,7 +5,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { Engraving } from "@/components/brand";
-import { ArrowRightIcon, CircleAlertIcon, ReceiptTextIcon } from "@/components/icons";
+import { CircleAlertIcon, ReceiptTextIcon } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
 import { MAX_AMOUNT_BIRR } from "@/lib/demo-domain";
 import {
@@ -299,15 +299,14 @@ export function LiveNewRequestView({ context }: { context: LiveMerchantContext }
             </Link>
             <button className="button button-primary" type="submit" disabled={submitting}>
               {submitting ? "Creating…" : "Create request"}
-              <ArrowRightIcon size={16} />
             </button>
           </div>
         </form>
 
         <aside className="side-help" aria-labelledby="next-steps-title">
-          <div className="preview-card" aria-live="polite">
+          <div className="preview-card voucher-fold" aria-live="polite">
             <Engraving />
-            <h2 id="next-steps-title">Request preview</h2>
+            <h2 id="next-steps-title">Customer payment slip preview</h2>
             <strong>{formatMoneyMinor(previewAmountMinor, "ETB")}</strong>
             <p className="preview-desc">{description.trim() || "Your description"}</p>
             <span className="preview-status">
@@ -315,13 +314,15 @@ export function LiveNewRequestView({ context }: { context: LiveMerchantContext }
             </span>
             <small className="preview-expiry">{expiryText}</small>
           </div>
-
-          <h3>After you create the link</h3>
-          <ol className="next-steps">
-            <li>Share the unguessable customer link with your payer.</li>
-            <li>The customer submits their provider and transaction reference.</li>
-            <li>Compare the details with your bank or wallet statement before manual review.</li>
-          </ol>
+          <div className="voucher-tear" aria-hidden="true" />
+          <div className="side-help-body">
+            <h3>After you create the link</h3>
+            <ol className="next-steps">
+              <li>Share the unguessable customer link with your payer.</li>
+              <li>The customer submits their provider and transaction reference.</li>
+              <li>Compare the details with your bank or wallet statement before manual review.</li>
+            </ol>
+          </div>
         </aside>
       </div>
     </AppShell>

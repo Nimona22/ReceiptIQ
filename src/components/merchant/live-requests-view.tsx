@@ -382,10 +382,7 @@ function LiveRequestsContent({ context }: { context: LiveMerchantContext }) {
             </div>
 
             {result && result.totalPages > 1 ? (
-              <div
-                className="form-actions"
-                style={{ justifyContent: "space-between", paddingTop: "1rem" }}
-              >
+              <div className="pagination-bar">
                 <button
                   type="button"
                   className="button button-secondary button-sm"

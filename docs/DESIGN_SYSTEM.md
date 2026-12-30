@@ -21,57 +21,71 @@ Defined once in `src/app/globals.css` (`:root`). The app is light-scheme only
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--forest` | `#103d30` | Primary text, sidebar, dark panels, pending-review text |
-| `--forest-deep` | `#0d3027` | Button text on coral, toast surface, pressed states |
-| `--forest-mid` | `#245746` | Hover on forest surfaces |
-| `--forest-muted` | `#50645a` | Secondary text, captions, table headers |
-| `--sage` | `#e5eee4` | Quiet hover fill, icon tiles, avatars |
-| `--sage-light` | `#c6dcd0` | Nav count pill, muted text on forest |
-| `--ivory` | `#fff9ed` | Page background, inverse text |
-| `--ivory-surface` | `#fffcf5` | Cards, panels, inputs |
-| `--parchment` | `#f4efdf` | Muted surface, table headers, dialog detail |
-| `--coral` | `#ff8068` | Primary action background |
-| `--coral-light` | `#ff9780` | Primary hover |
-| `--coral-pressed` | `#f5735c` | Primary active |
-| `--coral-deep` | `#b73925` | Focus ring on light surfaces, link hover |
+| `--forest` | `#103d30` | Primary text, sidebar, dark panels, active filters |
+| `--forest-deep` | `#0a261f` | Button text on coral, toast surface, pressed states |
+| `--forest-mid` | `#1f5041` | Hover on forest surfaces |
+| `--forest-soft` | `#17493a` | Secondary forest tone |
+| `--forest-muted` | `#4e6257` | Secondary text, captions, table headers |
+| `--sage` | `#e4ede3` | Quiet hover fill, icon tiles, avatars |
+| `--sage-light` | `#c8ddd2` | Muted text on forest, engraving lines |
+| `--ivory` | `#fff9ed` | Main workspace canvas, inverse text |
+| `--ivory-surface` | `#fffdf7` | Elevated cards, voucher body, forms, inputs |
+| `--parchment` | `#f3ecdc` | Table headers, filter track, dialog detail wells |
+| `--coral` | `#ff8068` | Primary focal action background, logo fold, voucher corner accent |
+| `--coral-light` | `#ff9682` | Primary hover |
+| `--coral-pressed` | `#f06d55` | Primary active |
+| `--coral-deep` | `#ad311d` | Focus ring on light surfaces, link hover |
 
 ### Semantic and state roles
 
 | Role | Text | Background | Paired with |
 | --- | --- | --- | --- |
-| Neutral | `--neutral` `#48564e` | `--neutral-bg` `#eeeee6` | `created`, `expired`, `cancelled` |
-| Warning | `--warning` `#75460a` | `--warning-bg` `#faedcd` | `pending_review`, `submitted`, notices |
+| Neutral | `--neutral` `#4a554e` | `--neutral-bg` `#ecece4` | `created`, `expired`, `cancelled` |
+| Warning | `--warning` `#734408` | `--warning-bg` `#faedcd` | `pending_review`, `submitted`, notices |
 | Success | `--success` `#14543b` | `--success-bg` `#dff1e2` | `manually_confirmed`, match notes |
-| Info | `--info` `#284f70` | `--info-bg` `#e3eef5` | `verified` (reserved for provider confirmation) |
-| Danger | `--danger` `#972337` | `--danger-bg` `#fce6e7` | `rejected`, errors, destructive confirm |
+| Info | `--info` `#1e4b6e` | `--info-bg` `#e2edf5` | `verified` (reserved for provider confirmation) |
+| Danger | `--danger` `#8f1f33` | `--danger-bg` `#fce6e7` | `rejected`, errors, destructive confirm |
 
-Borders: `--border` `#dfdfcf`, `--border-strong` `#808a7e` (field borders),
-`--inverse-border` `#487061` (dividers on forest). Scrim: `rgb(9 35 28 / 57%)`.
+Borders: `--border` `#dcd4c2`, `--border-subtle` `#e9e2d2`, `--border-strong` `#6e7a70`
+(field borders), `--inverse-border` `#3a6355` (dividers on forest). Scrim:
+`rgb(10 38 31 / 56%)`.
 
 ### Contrast notes
 
-- Body text `--forest` on `--ivory` / `--ivory-surface` is high contrast; muted
-  text `--forest-muted` is checked by axe on every audited page.
-- Coral is an **action background only**; button text uses `--forest-deep`,
-  never white-on-coral. Coral is not used for body text on light surfaces
-  (`--coral-deep` is the text-safe coral for link hover and focus rings).
-- On forest surfaces (sidebar, auth aside, income card), the local `--focus`
+- Body text `--forest` on `--ivory` / `--ivory-surface` is >12:1; muted
+  text `--forest-muted` exceeds WCAG AA on both `--ivory` and `--parchment`.
+- Coral is an **action background and tiny fold accent only**; button text uses
+  `--forest-deep` (`#0a261f`, >6.2:1 on coral), never white-on-coral. Coral is
+  not used for body text on light surfaces (`--coral-deep` is the text-safe
+  coral for link hover and focus rings).
+- On forest surfaces (sidebar, auth aside, income voucher), the local `--focus`
   is overridden to `--ivory` so focus rings stay visible.
 
 ## 2. Typography
 
-- Single family: **Geist** via `next/font/google` (`--font-geist`), with
-  `system-ui, sans-serif` fallback. Replaces the former IBM Plex Sans/Mono pair.
-- Body: `0.9375rem / 1.5`, tabular numerals enabled globally
-  (`font-variant-numeric: tabular-nums`) so money columns align.
-- Headings: `text-wrap: balance`, weight `620`, tight tracking.
-  - `h1`: `2.125rem` desktop, `1.75rem` at `<= 639px`.
-  - `h2`: `1.1875rem`; `h3`: `1rem`.
+- Two deliberate families loaded via `next/font/google`:
+  - **Instrument Sans** (`--font-display`): display headings, brand wordmark,
+    hero recorded income, and voucher amounts.
+  - **Geist** (`--font-geist`): body copy, controls, forms, dense tables, and
+    tabular numerals (`font-variant-numeric: tabular-nums`) so ETB columns align.
+- Body: `0.9375rem / 1.5`, tabular numerals enabled globally.
+- Headings: `text-wrap: balance`, weight `640`, tight tracking.
+  - `h1`: `clamp(1.75rem, 2.5vw, 2.25rem)`.
+  - `h2`: `1.125rem`; `h3`: `0.96875rem`.
 - Utility sizes: `--caption` `.8125rem` (helpers, badges, table headers),
   `--label` `.875rem` (buttons, fields, nav).
-- Hero figures: income value `3rem` (`2.5rem` under 1200px), step/review/pay
-  amounts `2rem`, pay summary `1.75rem` on mobile.
-- No uppercase tracking clichés; labels are sentence case.
+- Hero figures: income value `clamp(2.5rem, 3.8vw, 3.25rem)`, voucher preview
+  and review amounts `2rem`, pay summary `2.25rem` (`1.9rem` on mobile).
+- Sentence case everywhere; no uppercase tracked eyebrow clichés and no
+  trailing decorative arrows on action buttons.
+
+## 3. Signature motif
+
+- **Folded-corner voucher & perforated tear seam** (`.voucher-fold`,
+  `.voucher-tear`): echoes the folded coral corner in `BrandMark` on the
+  dashboard recorded-income card, the live request preview slip, and the
+  customer payment page. Active sidebar navigation mirrors the motif with a
+  subtle 3px coral left tick.
 
 ## 3. Spacing, radius, elevation
 

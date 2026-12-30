@@ -12,7 +12,6 @@ import {
 } from "react";
 import { Brand, Engraving } from "@/components/brand";
 import {
-  ArrowRightIcon,
   BanIcon,
   CalendarIcon,
   CheckCircleIcon,
@@ -101,7 +100,10 @@ function PayFrame({ children }: { children: ReactNode }) {
         <Link href="/" className="pay-brand" aria-label="ReceiptIQ home">
           <Brand tone="dark" size={30} />
         </Link>
-        <span className="pay-demo-pill">Manual review</span>
+        <span className="pay-demo-pill">
+          <span className="notice-dot notice-dot-live" aria-hidden="true" />
+          Manual review
+        </span>
       </header>
       <main id="pay-main" className="pay-main" tabIndex={-1}>
         {children}
@@ -604,9 +606,11 @@ export function LivePaymentView({ code }: { code: string }) {
     <PayFrame>
       <div className="pay-layout">
         <div className="pay-grid">
-          <section className="pay-summary" aria-labelledby="pay-request-title">
+          <section className="pay-summary voucher-fold" aria-labelledby="pay-request-title">
             <Engraving />
-            <h1 id="pay-request-title">{request.description}</h1>
+            <div className="pay-summary-meta">
+              <h1 id="pay-request-title">{request.description}</h1>
+            </div>
             <strong className="pay-amount">
               {formatMoneyMinor(request.amountMinor, request.currency)}
             </strong>
@@ -615,6 +619,7 @@ export function LivePaymentView({ code }: { code: string }) {
               <p className="field-hint">Expires {formatLocalDateTime(request.expiresAt)}</p>
             ) : null}
           </section>
+          <div className="voucher-tear" aria-hidden="true" />
 
           <section className="pay-form-panel" aria-labelledby="pay-form-title">
             <h2 id="pay-form-title">Payment reference</h2>
@@ -808,7 +813,6 @@ export function LivePaymentView({ code }: { code: string }) {
                 disabled={submitting}
               >
                 {buttonLabel}
-                <ArrowRightIcon size={16} />
               </button>
             </form>
 

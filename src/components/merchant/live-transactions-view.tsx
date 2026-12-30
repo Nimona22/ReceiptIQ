@@ -594,9 +594,7 @@ export function LiveTransactionsView({ context }: { context: LiveMerchantContext
         </div>
 
         {loading ? (
-          <p className="field-hint" style={{ paddingBlock: "1.5rem" }}>
-            Loading transactions…
-          </p>
+          <p className="field-hint panel-loading-note">Loading transactions…</p>
         ) : items.length === 0 ? (
           <EmptyState
             icon={BanknoteIcon}
@@ -672,10 +670,7 @@ export function LiveTransactionsView({ context }: { context: LiveMerchantContext
             </div>
 
             {result && result.totalPages > 1 ? (
-              <div
-                className="form-actions"
-                style={{ justifyContent: "space-between", paddingTop: "1rem" }}
-              >
+              <div className="pagination-bar">
                 <button
                   type="button"
                   className="button button-secondary button-sm"

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef } from "react";
 import { signUpAction } from "@/app/auth/actions";
-import { ArrowRightIcon, CircleAlertIcon, MailIcon } from "@/components/icons";
+import { CircleAlertIcon, MailIcon } from "@/components/icons";
 import { PasswordInput } from "@/components/ui/password-input";
 import { INITIAL_FORM_STATE } from "@/lib/auth/form-state";
 import { ResendConfirmation } from "./resend-confirmation";
@@ -107,7 +107,6 @@ export function SignUpForm({ next }: { next: string }) {
         disabled={pending}
       >
         {pending ? "Creating account…" : "Create account"}
-        {pending ? null : <ArrowRightIcon size={16} />}
       </button>
 
       <p className="auth-switch">

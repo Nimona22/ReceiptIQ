@@ -883,27 +883,27 @@ export function LiveReceiptsView({ context }: { context: LiveMerchantContext }) 
           <span className="table-meta">Private storage</span>
         </div>
 
-        <div className="filter-chips" role="group" aria-label="Filter receipts by status">
-          {FILTER_OPTIONS.map((option) => (
-            <button
-              key={option.key}
-              type="button"
-              className="filter-chip"
-              aria-pressed={statusFilter === option.key}
-              onClick={() => {
-                setStatusFilter(option.key);
-                setPage(1);
-              }}
-            >
-              {option.label}
-            </button>
-          ))}
+        <div className="panel-filter-row">
+          <div className="filter-chips" role="group" aria-label="Filter receipts by status">
+            {FILTER_OPTIONS.map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                className="filter-chip"
+                aria-pressed={statusFilter === option.key}
+                onClick={() => {
+                  setStatusFilter(option.key);
+                  setPage(1);
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {loading ? (
-          <p className="field-hint" style={{ paddingBlock: "1.5rem" }}>
-            Loading receipts…
-          </p>
+          <p className="field-hint panel-loading-note">Loading receipts…</p>
         ) : items.length === 0 ? (
           <EmptyState
             icon={InboxIcon}
@@ -940,7 +940,7 @@ export function LiveReceiptsView({ context }: { context: LiveMerchantContext }) 
           />
         ) : (
           <>
-            <div className="table-wrap" style={{ marginTop: "1rem" }}>
+            <div className="table-wrap">
               <table className="data-table responsive-table">
                 <caption className="sr-only">Uploaded receipts in your merchant workspace</caption>
                 <thead>
@@ -991,10 +991,7 @@ export function LiveReceiptsView({ context }: { context: LiveMerchantContext }) 
             </div>
 
             {result && result.totalPages > 1 ? (
-              <div
-                className="form-actions"
-                style={{ justifyContent: "space-between", paddingTop: "1rem" }}
-              >
+              <div className="pagination-bar">
                 <button
                   type="button"
                   className="button button-secondary button-sm"

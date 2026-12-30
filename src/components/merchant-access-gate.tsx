@@ -13,11 +13,10 @@ export function MerchantAccessGate({ context }: { context: MerchantGateContext }
         description="Sign in to create payment requests, review submitted references and view recorded transactions."
       >
         <div className="auth-entry-actions">
-          <Link className="button button-primary" href={signInHref}>
+          <Link className="button button-primary button-full" href={signInHref}>
             Sign in
-            <ArrowRightIcon size={16} />
           </Link>
-          <Link className="button button-secondary" href="/sign-up">
+          <Link className="button button-secondary button-full" href="/sign-up">
             Create account
           </Link>
         </div>

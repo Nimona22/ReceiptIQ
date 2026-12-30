@@ -436,11 +436,24 @@ export function LiveReviewView({ context }: { context: LiveMerchantContext }) {
                     </div>
 
                     <div className="review-details">
-                      <div className="review-amount">
-                        {submittedMinor !== null
-                          ? formatMoneyMinor(submittedMinor, submittedCurrency)
-                          : "—"}
-                        <small>Submitted amount</small>
+                      <div className="review-amount-strip">
+                        <div className="review-amount-block">
+                          <small>Submitted amount</small>
+                          <strong className="review-amount-value">
+                            {submittedMinor !== null
+                              ? formatMoneyMinor(submittedMinor, submittedCurrency)
+                              : "—"}
+                          </strong>
+                        </div>
+                        <div className="review-amount-block">
+                          <small>Requested amount</small>
+                          <span className="review-amount-expected">
+                            {formatMoneyMinor(
+                              submission.paymentRequest.amountMinor,
+                              submission.paymentRequest.currency,
+                            )}
+                          </span>
+                        </div>
                       </div>
 
                       <dl className="detail-grid">
@@ -449,12 +462,11 @@ export function LiveReviewView({ context }: { context: LiveMerchantContext }) {
                           <dd>{submission.providerName ?? "—"}</dd>
                         </div>
                         <div>
-                          <dt>Request amount</dt>
+                          <dt>Submitted</dt>
                           <dd>
-                            {formatMoneyMinor(
-                              submission.paymentRequest.amountMinor,
-                              submission.paymentRequest.currency,
-                            )}
+                            <time dateTime={submission.createdAt}>
+                              {formatLocalDateTime(submission.createdAt)}
+                            </time>
                           </dd>
                         </div>
                         <div>
@@ -480,11 +492,9 @@ export function LiveReviewView({ context }: { context: LiveMerchantContext }) {
                           </dd>
                         </div>
                         <div>
-                          <dt>Submitted</dt>
-                          <dd>
-                            <time dateTime={submission.createdAt}>
-                              {formatLocalDateTime(submission.createdAt)}
-                            </time>
+                          <dt>Public code</dt>
+                          <dd className="reference-value">
+                            {submission.paymentRequest.publicCode}
                           </dd>
                         </div>
                       </dl>

@@ -6,8 +6,6 @@ import { LiveActivity } from "@/components/activity";
 import { AppShell } from "@/components/app-shell";
 import { Engraving } from "@/components/brand";
 import {
-  ArrowRightIcon,
-  ArrowUpRightIcon,
   CheckCircleIcon,
   CircleAlertIcon,
   ClockIcon,
@@ -149,35 +147,42 @@ export function LiveDashboardView({ context }: { context: LiveMerchantContext })
       ) : null}
 
       <section className="overview" aria-label="Workspace summary">
-        <article className="income">
+        <article className="income voucher-fold">
           <Engraving />
-          <h2>Recorded income</h2>
-          {loading ? (
-            <span className="skeleton skeleton-stat" />
-          ) : (
-            <strong className="income-value">{primaryIncomeText}</strong>
-          )}
-          <p>
-            {primarySummary
-              ? `Manual: ${formatMoneyMinor(primarySummary.manualIncomeMinor, primarySummary.currency)} · Provider verified: ${formatMoneyMinor(primarySummary.providerIncomeMinor, primarySummary.currency)}`
-              : "Computed from persisted transaction records"}
-          </p>
-          {otherSummaries && otherSummaries.length > 0 ? (
+          <div>
+            <div className="income-head">
+              <h2>Recorded income</h2>
+            </div>
+            {loading ? (
+              <span className="skeleton skeleton-stat" />
+            ) : (
+              <strong className="income-value">{primaryIncomeText}</strong>
+            )}
             <p>
-              {otherSummaries
-                .map((entry) => formatMoneyMinor(entry.incomeMinor, entry.currency))
-                .join(" · ")}
+              {primarySummary
+                ? `Manual: ${formatMoneyMinor(primarySummary.manualIncomeMinor, primarySummary.currency)} · Provider verified: ${formatMoneyMinor(primarySummary.providerIncomeMinor, primarySummary.currency)}`
+                : "Computed from persisted transaction records"}
             </p>
-          ) : null}
-          <Link href="/requests">
-            <ReceiptTextIcon size={18} />
-            {loading ? "…" : openRequests} open {openRequests === 1 ? "request" : "requests"}
-            <ArrowUpRightIcon size={16} />
-          </Link>
+            {otherSummaries && otherSummaries.length > 0 ? (
+              <p>
+                {otherSummaries
+                  .map((entry) => formatMoneyMinor(entry.incomeMinor, entry.currency))
+                  .join(" · ")}
+              </p>
+            ) : null}
+          </div>
+          <div className="income-footer">
+            <Link href="/requests">
+              <ReceiptTextIcon size={17} />
+              <span>
+                {loading ? "…" : openRequests} open {openRequests === 1 ? "request" : "requests"}
+              </span>
+            </Link>
+          </div>
         </article>
         <article className="panel attention">
           <h2>
-            <ClockIcon size={20} /> Awaiting review <span>{loading ? "…" : awaiting}</span>
+            <ClockIcon size={19} /> Awaiting review <span>{loading ? "…" : awaiting}</span>
           </h2>
           {loading ? (
             <span className="skeleton skeleton-block" />
@@ -219,7 +224,7 @@ export function LiveDashboardView({ context }: { context: LiveMerchantContext })
             />
           )}
           <Link href="/review" className="text-link">
-            Open review queue <ArrowRightIcon size={16} />
+            Open review queue
           </Link>
         </article>
       </section>

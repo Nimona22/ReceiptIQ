@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRightIcon, BanknoteIcon, ReceiptTextIcon } from "@/components/icons";
+import { BanknoteIcon, ReceiptTextIcon } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { type DemoStore, formatDate, formatETB, getEffectiveRequestStatus } from "@/lib/demo-store";
@@ -44,7 +44,7 @@ export function Activity({ store, hydrated }: { store: DemoStore; hydrated: bool
           </button>
         </div>
         <Link href={transactions ? "/review" : "/requests"} className="text-link">
-          {transactions ? "Reviews" : "View all"} <ArrowRightIcon size={16} />
+          {transactions ? "Review queue" : "View all"}
         </Link>
       </div>
       {!hydrated ? (
@@ -161,7 +161,7 @@ export function LiveActivity({
           </button>
         </div>
         <Link href={showTransactions ? "/review" : "/requests"} className="text-link">
-          {showTransactions ? "Reviews" : "View all"} <ArrowRightIcon size={16} />
+          {showTransactions ? "Review queue" : "View all"}
         </Link>
       </div>
       {loading ? (

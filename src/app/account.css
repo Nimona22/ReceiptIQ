@@ -1,8 +1,9 @@
-/* Customer request and state pages */
+/* Customer payment slip, status states, account access, and workspace settings */
 .pay-page,
 .status-page {
-  min-height: 100svh;
-  padding: 0 var(--gutter) var(--space-xl);
+  min-height: 100dvh;
+  padding: 0 var(--gutter) var(--space-2xl);
+  background: var(--page);
 }
 .pay-topbar,
 .status-topbar,
@@ -31,14 +32,21 @@
   text-decoration: none;
 }
 .pay-demo-pill {
-  font-size: var(--label);
-  font-weight: 550;
-  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--caption);
+  font-weight: 590;
+  color: var(--forest);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  padding: 5px 11px;
+  border-radius: 999px;
 }
 .pay-main,
 .status-main {
-  max-width: 512px;
-  margin: var(--space-lg) auto 0;
+  max-width: 516px;
+  margin: var(--space-md) auto 0;
 }
 .pay-grid,
 .pay-state,
@@ -48,6 +56,8 @@
 }
 .pay-grid {
   border: 1px solid var(--border);
+  overflow: hidden;
+  box-shadow: var(--shadow-voucher);
 }
 .pay-summary,
 .pay-total {
@@ -56,29 +66,48 @@
   padding: var(--space-lg) var(--space-xl);
 }
 .pay-summary {
-  border-radius: 15px 15px 0 0;
+  border-radius: 0;
+}
+.pay-summary-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: 6px;
 }
 .pay-summary h1 {
-  font-size: 1.1875rem;
+  font-size: 1.25rem;
   letter-spacing: -0.02em;
+  color: var(--ivory);
 }
 .pay-summary p,
 .pay-total small {
   font-size: var(--label);
   color: var(--inverse-muted);
 }
+.pay-summary .field-hint {
+  color: var(--inverse-muted);
+  margin-top: 4px;
+}
 .pay-amount,
 .pay-total strong {
   display: block;
-  margin: var(--space-sm) 0;
+  margin: var(--space-sm) 0 6px;
+  font-family: var(--font-heading);
+  font-size: 2.25rem;
+  font-weight: 660;
+  letter-spacing: -0.04em;
 }
 .pay-form-panel,
 .pay-state,
 .status-card {
   padding: var(--space-lg) var(--space-xl);
 }
+.pay-form-panel {
+  padding-top: var(--space-compact);
+}
 .pay-form-intro {
-  margin-block: var(--space-sm) var(--space-roomy);
+  margin-block: 4px var(--space-roomy);
   color: var(--text-muted);
   font-size: var(--label);
 }
@@ -96,10 +125,16 @@
 .pay-footnote {
   display: flex;
   gap: var(--space-sm);
-  align-items: baseline;
+  align-items: flex-start;
   margin-top: var(--space-md);
+  padding-top: var(--space-compact);
+  border-top: 1px solid var(--border-subtle);
   font-size: var(--caption);
   color: var(--text-muted);
+  line-height: 1.45;
+}
+.pay-footnote svg {
+  margin-top: 2px;
 }
 .pay-state,
 .status-card {
@@ -108,14 +143,18 @@
   gap: var(--space-md);
   text-align: center;
   padding-block: var(--space-xl);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-voucher);
 }
 .pay-state h1,
 .status-card h1 {
-  font-size: 1.75rem;
+  font-size: 1.65rem;
 }
 .pay-state p,
 .status-card p {
   color: var(--text-muted);
+  max-width: 44ch;
+  margin-inline: auto;
 }
 .pay-total {
   border-radius: var(--radius-md);
@@ -158,9 +197,10 @@
 
 /* Account access */
 .auth-page {
-  min-height: 100svh;
+  min-height: 100dvh;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  background: var(--page);
 }
 .auth-aside {
   display: none;
@@ -196,6 +236,7 @@
 }
 .auth-switch a {
   text-decoration: underline;
+  font-weight: 600;
 }
 .auth-back {
   margin-top: var(--space-sm);
@@ -215,9 +256,28 @@
 .confirmation-panel h2 {
   margin: var(--space-compact) 0;
 }
+.auth-trust-list {
+  list-style: none;
+  display: grid;
+  gap: var(--space-compact);
+  margin-top: var(--space-lg);
+  padding-top: var(--space-lg);
+  border-top: 1px dashed rgb(200 221 210 / 34%);
+  color: var(--inverse-muted);
+  font-size: var(--label);
+}
+.auth-trust-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.auth-trust-list svg {
+  color: var(--coral);
+  margin-top: 2px;
+}
 @media (min-width: 960px) {
   .auth-page {
-    grid-template-columns: 42% minmax(0, 1fr);
+    grid-template-columns: 43% minmax(0, 1fr);
   }
   .auth-aside {
     --focus: var(--ivory);
@@ -233,23 +293,25 @@
   .auth-aside-body {
     margin-block: auto;
     max-width: 400px;
-    padding-bottom: 16vh;
+    padding-bottom: 10vh;
   }
   .auth-aside h2 {
     font-size: 2.5rem;
     margin-bottom: var(--space-md);
-    letter-spacing: -0.04em;
+    letter-spacing: -0.036em;
+    line-height: 1.12;
   }
   .auth-aside p {
     color: var(--inverse-muted);
     font-size: 1rem;
+    line-height: 1.55;
   }
   .auth-aside .auth-aside-foot {
     font-size: var(--caption);
   }
   .auth-aside .engraving {
-    width: 110%;
-    height: 44%;
+    width: 112%;
+    height: 46%;
   }
   .auth-mobile-brand {
     display: none;
@@ -257,10 +319,15 @@
 }
 
 /* Merchant profile and onboarding */
+.workspace-page {
+  min-height: 100dvh;
+  background: var(--page);
+}
 .workspace-header {
   color: var(--inverse);
   background: var(--forest);
   padding-inline: var(--gutter);
+  border-bottom: 1px solid var(--inverse-border);
   --focus: var(--ivory);
 }
 .workspace-header-right,
@@ -278,6 +345,7 @@
 .workspace-account {
   font-size: var(--label);
   gap: 6px;
+  color: var(--inverse-muted);
 }
 .sign-out-form {
   flex-wrap: wrap;
@@ -285,10 +353,11 @@
 }
 .workspace-content {
   width: calc(100% - 2 * var(--gutter));
-  padding-block: 40px;
+  padding-block: 36px 56px;
 }
 .prototype-notice {
   background: var(--surface-muted);
+  border: 1px solid var(--border);
   margin: var(--space-roomy) 0 var(--space-lg);
 }
 .workspace-grid {
@@ -309,7 +378,7 @@
   justify-content: space-between;
   gap: var(--space-md);
   padding-block: var(--space-compact);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-subtle);
   font-size: var(--label);
 }
 .workspace-details dt {
@@ -318,7 +387,7 @@
 }
 .workspace-details dd {
   text-align: right;
-  font-weight: 560;
+  font-weight: 580;
 }
 .workspace-form {
   margin-top: var(--space-roomy);
@@ -354,7 +423,7 @@
     flex: 1 1 100%;
   }
   .pay-main {
-    margin-top: 0;
+    margin-top: var(--space-xs);
   }
   .pay-topbar,
   .workspace-header-inner {
@@ -367,26 +436,26 @@
     padding: var(--space-md);
   }
   .pay-amount {
-    font-size: 1.75rem;
+    font-size: 1.9rem;
     margin-block: var(--space-xs);
   }
   .pay-form-intro {
     margin-block: var(--space-xs) var(--space-compact);
   }
   .customer-form {
-    gap: 10px;
+    gap: var(--space-compact);
   }
   .customer-form .field {
-    gap: var(--space-xs);
+    gap: 5px;
   }
   .customer-form .text-input {
-    min-height: var(--target);
+    min-height: 46px;
     padding-block: var(--space-sm);
   }
   .pay-footnote {
     margin-top: var(--space-compact);
   }
   .auth-main {
-    padding: var(--space-md);
+    padding: var(--space-lg) var(--space-md);
   }
 }

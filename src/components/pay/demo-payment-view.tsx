@@ -4,7 +4,6 @@ import Link from "next/link";
 import { type FormEvent, type ReactNode, type RefObject, useRef, useState } from "react";
 import { Brand, Engraving } from "@/components/brand";
 import {
-  ArrowRightIcon,
   BanIcon,
   CalendarIcon,
   CheckCircleIcon,
@@ -46,7 +45,10 @@ function PayFrame({ children }: { children: ReactNode }) {
         <Link href="/" className="pay-brand" aria-label="ReceiptIQ home">
           <Brand tone="dark" size={30} />
         </Link>
-        <span className="pay-demo-pill">Browser demo</span>
+        <span className="pay-demo-pill">
+          <span className="notice-dot" aria-hidden="true" />
+          Browser demo
+        </span>
       </header>
       <main id="pay-main" className="pay-main" tabIndex={-1}>
         {children}
@@ -325,12 +327,15 @@ export function DemoPaymentView({ code }: { code: string }) {
     <PayFrame>
       <div className="pay-layout">
         <div className="pay-grid">
-          <section className="pay-summary" aria-labelledby="pay-request-title">
+          <section className="pay-summary voucher-fold" aria-labelledby="pay-request-title">
             <Engraving />
-            <h1 id="pay-request-title">{request.description}</h1>
+            <div className="pay-summary-meta">
+              <h1 id="pay-request-title">{request.description}</h1>
+            </div>
             <strong className="pay-amount">{formatETB(request.amountMinor)}</strong>
             <p>Requested by Campus Store</p>
           </section>
+          <div className="voucher-tear" aria-hidden="true" />
 
           <section className="pay-form-panel" aria-labelledby="pay-form-title">
             <h2 id="pay-form-title">Payment reference</h2>
@@ -497,7 +502,6 @@ export function DemoPaymentView({ code }: { code: string }) {
 
               <button type="submit" className="button button-primary button-full">
                 Submit payment reference
-                <ArrowRightIcon size={16} />
               </button>
             </form>
 

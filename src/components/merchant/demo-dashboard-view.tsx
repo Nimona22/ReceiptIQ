@@ -6,14 +6,12 @@ import { Engraving } from "@/components/brand";
 import { Activity } from "@/components/activity";
 import { AppShell } from "@/components/app-shell";
 import {
-  ArrowRightIcon,
   CheckCircleIcon,
   ClockIcon,
   InfoIcon,
   PlusIcon,
   ReceiptTextIcon,
   RotateCcwIcon,
-  ArrowUpRightIcon,
 } from "@/components/icons";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -83,24 +81,31 @@ export function DemoDashboardView() {
       </p>
 
       <section className="overview" aria-label="Workspace summary">
-        <article className="income">
+        <article className="income voucher-fold">
           <Engraving />
-          <h2>Recorded income</h2>
-          {hydrated ? (
-            <strong className="income-value">{formatETB(income)}</strong>
-          ) : (
-            <span className="skeleton skeleton-stat" />
-          )}
-          <p>From manually confirmed payments</p>
-          <Link href="/requests">
-            <ReceiptTextIcon size={18} />
-            {hydrated ? openRequests : "…"} open {openRequests === 1 ? "request" : "requests"}
-            <ArrowUpRightIcon size={16} />
-          </Link>
+          <div>
+            <div className="income-head">
+              <h2>Recorded income</h2>
+            </div>
+            {hydrated ? (
+              <strong className="income-value">{formatETB(income)}</strong>
+            ) : (
+              <span className="skeleton skeleton-stat" />
+            )}
+            <p>From manually confirmed payments only</p>
+          </div>
+          <div className="income-footer">
+            <Link href="/requests">
+              <ReceiptTextIcon size={17} />
+              <span>
+                {hydrated ? openRequests : "…"} open {openRequests === 1 ? "request" : "requests"}
+              </span>
+            </Link>
+          </div>
         </article>
         <article className="panel attention">
           <h2>
-            <ClockIcon size={20} /> Awaiting review <span>{hydrated ? awaiting : "…"}</span>
+            <ClockIcon size={19} /> Awaiting review <span>{hydrated ? awaiting : "…"}</span>
           </h2>
           {!hydrated ? (
             <span className="skeleton skeleton-block" />
@@ -134,7 +139,7 @@ export function DemoDashboardView() {
             />
           )}
           <Link href="/review" className="text-link">
-            Open review queue <ArrowRightIcon size={16} />
+            Open review queue
           </Link>
         </article>
       </section>
