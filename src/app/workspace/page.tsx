@@ -24,7 +24,10 @@ export const dynamic = "force-dynamic";
 export default async function WorkspacePage() {
   if (!isSupabaseConfigured()) {
     return (
-      <AuthLayout title="Account workspace" description="This area requires Supabase authentication configuration.">
+      <AuthLayout
+        title="Account workspace"
+        description="This area requires Supabase authentication configuration."
+      >
         <SupabaseSetupNotice />
         <p className="auth-back">
           <Link className="text-link auth-back-link" href="/">
@@ -58,7 +61,8 @@ export default async function WorkspacePage() {
         <InfoIcon size={16} />
         <p>
           Payment requests, submissions, and manual reviews are saved to your merchant workspace.
-          Automatic bank verification is unavailable. Only an authorized payment provider can verify a payment.
+          Automatic bank verification is unavailable. Only an authorized payment provider can verify
+          a payment.
         </p>
       </div>
 
@@ -110,9 +114,14 @@ export default async function WorkspacePage() {
               ) : (
                 <>
                   <p className="helper-note">
-                    Your profile starts with the customer role. Create a workspace to manage a store.
+                    Your profile starts with the customer role. Create a workspace to manage a
+                    store.
                   </p>
-                  <ProfileForm key="profile-create" defaultDisplayName="" submitLabel="Create profile" />
+                  <ProfileForm
+                    key="profile-create"
+                    defaultDisplayName=""
+                    submitLabel="Create profile"
+                  />
                 </>
               )}
             </div>
@@ -125,12 +134,18 @@ export default async function WorkspacePage() {
               </span>
               <div>
                 <h2 id="merchant-card-title">Merchant workspace</h2>
-                <p>{merchant ? "This account owns the workspace." : "Set up your store to manage payment requests."}</p>
+                <p>
+                  {merchant
+                    ? "This account owns the workspace."
+                    : "Set up your store to manage payment requests."}
+                </p>
               </div>
             </div>
             <div className="workspace-card-body">
               {!profile ? (
-                <p className="helper-note">Create your profile first, then you can set up your merchant workspace.</p>
+                <p className="helper-note">
+                  Create your profile first, then you can set up your merchant workspace.
+                </p>
               ) : merchant ? (
                 <>
                   <dl className="workspace-details">
@@ -157,9 +172,7 @@ export default async function WorkspacePage() {
                 </>
               ) : (
                 <>
-                  <p className="helper-note">
-                    You can own one workspace with this account.
-                  </p>
+                  <p className="helper-note">You can own one workspace with this account.</p>
                   <MerchantForm
                     key="merchant-create"
                     mode="create"

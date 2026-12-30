@@ -185,7 +185,8 @@ export function LiveDashboardView({ context }: { context: LiveMerchantContext })
             <ul>
               {data.pendingSubmissions.slice(0, 4).map((submission) => {
                 const providerLabel = submission.providerName ?? "Payment provider";
-                const displayAmount = submission.submittedAmountMinor ?? submission.paymentRequest.amountMinor;
+                const displayAmount =
+                  submission.submittedAmountMinor ?? submission.paymentRequest.amountMinor;
                 const displayCurrency = submission.currency ?? submission.paymentRequest.currency;
                 return (
                   <li key={submission.id}>

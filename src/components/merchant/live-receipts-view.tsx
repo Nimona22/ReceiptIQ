@@ -494,9 +494,7 @@ export function LiveReceiptsView({ context }: { context: LiveMerchantContext }) 
       setDetail((current) => (current ? { ...current, receipt: data.receipt } : null));
       setEditLabel(data.suggestion.merchantLabel ?? data.receipt.merchantLabel ?? "");
       setEditDate(data.suggestion.receiptDate ?? data.receipt.receiptDate ?? "");
-      setEditTotal(
-        minorUnitsToDecimalInput(data.suggestion.totalMinor ?? data.receipt.totalMinor),
-      );
+      setEditTotal(minorUnitsToDecimalInput(data.suggestion.totalMinor ?? data.receipt.totalMinor));
       setEditCurrency(data.suggestion.currency ?? data.receipt.currency ?? "ETB");
       setUnconfirmedSuggestion(true);
       setSuggestionNotes(data.suggestion.notes ?? null);
@@ -702,9 +700,16 @@ export function LiveReceiptsView({ context }: { context: LiveMerchantContext }) 
           <div className="panel-heading">
             <div>
               <h2 id="receipt-detail-title">Receipt details</h2>
-              <p>Confirm all four fields to mark the receipt confirmed, or save partial edits as needs review.</p>
+              <p>
+                Confirm all four fields to mark the receipt confirmed, or save partial edits as
+                needs review.
+              </p>
             </div>
-            <button type="button" className="button button-secondary button-sm" onClick={closeDetail}>
+            <button
+              type="button"
+              className="button button-secondary button-sm"
+              onClick={closeDetail}
+            >
               <XIcon size={15} aria-hidden="true" />
               Close
             </button>

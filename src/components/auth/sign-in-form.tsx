@@ -57,7 +57,11 @@ export function SignInForm({ next }: { next: string }) {
         />
       </div>
 
-      <button className="button button-primary button-full auth-submit" type="submit" disabled={pending}>
+      <button
+        className="button button-primary button-full auth-submit"
+        type="submit"
+        disabled={pending}
+      >
         {pending ? "Signing in…" : "Sign in"}
         {pending ? null : <ArrowRightIcon size={16} />}
       </button>

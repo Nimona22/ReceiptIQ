@@ -88,6 +88,11 @@ Run:
 
 The PGlite tests apply all SQL migrations in filename order and exercise PostgreSQL RLS with simulated Supabase roles and Auth. See [Continuous integration](docs/CI.md) for the additional checks against a disposable local Supabase stack, required GitHub checks and dependency updates.
 
+Phase 1.5 also adds coverage, formatting, maintainability and security policy gates.
+Run npm run test:coverage, npm run quality, npm run security and
+npm run audit:dependencies. See the CI documentation for coverage scope, initial
+thresholds and disposable PostgreSQL concurrency testing.
+
 ## Security principles
 
 - Never store bank passwords, PINs, OTPs, or card credentials.

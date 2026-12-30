@@ -282,12 +282,7 @@ export async function getReceiptDetailForMerchant(
   let signedViewUrlExpiresInSeconds: number | null = null;
   const objectPath = data.storage_object_path.trim();
 
-  if (
-    storageClient &&
-    objectPath &&
-    !objectPath.includes("..") &&
-    !objectPath.startsWith("/")
-  ) {
+  if (storageClient && objectPath && !objectPath.includes("..") && !objectPath.startsWith("/")) {
     const expiresInSeconds = options.expiresInSeconds ?? SIGNED_RECEIPT_VIEW_EXPIRES_SECONDS;
     try {
       const signed = await storageClient.storage
@@ -396,8 +391,7 @@ export async function extractReceiptSuggestionForMerchant(
     );
   }
 
-  const aiConfig =
-    options.aiConfig === undefined ? getAiExtractorConfig() : options.aiConfig;
+  const aiConfig = options.aiConfig === undefined ? getAiExtractorConfig() : options.aiConfig;
   if (!aiConfig) {
     return fail(
       503,
@@ -463,24 +457,20 @@ export async function extractReceiptSuggestionForMerchant(
       p_extraction_status: "failed",
     });
 
-    const status = extraction.reason === "timeout" || extraction.reason === "upstream_error"
-      ? 503
-      : 422;
+    const status =
+      extraction.reason === "timeout" || extraction.reason === "upstream_error" ? 503 : 422;
     const code = status === 503 ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_ENTITY";
     return fail(status, code, extraction.message);
   }
 
-  const { data: rpcData, error: rpcError } = await client.rpc(
-    "record_receipt_extraction_result",
-    {
-      p_receipt_id: receiptRow.id,
-      p_extraction_status: "needs_review",
-      p_merchant_label: extraction.suggestion.merchantLabel,
-      p_receipt_date: extraction.suggestion.receiptDate,
-      p_total_minor: extraction.suggestion.totalMinor,
-      p_currency: extraction.suggestion.currency,
-    },
-  );
+  const { data: rpcData, error: rpcError } = await client.rpc("record_receipt_extraction_result", {
+    p_receipt_id: receiptRow.id,
+    p_extraction_status: "needs_review",
+    p_merchant_label: extraction.suggestion.merchantLabel,
+    p_receipt_date: extraction.suggestion.receiptDate,
+    p_total_minor: extraction.suggestion.totalMinor,
+    p_currency: extraction.suggestion.currency,
+  });
 
   if (rpcError) {
     return { ok: false, error: mapWorkflowRpcError(rpcError, "receipt") };

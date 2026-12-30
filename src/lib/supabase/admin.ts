@@ -17,14 +17,16 @@ export type SupabaseAdminConfig = {
 };
 
 function assertServerRuntime() {
-  if ("window" in globalThis && typeof globalThis.window !== "undefined") {
+  if (typeof Reflect.get(globalThis, "window") !== "undefined") {
     throw new Error("Supabase admin client can only be used on the server.");
   }
 }
 
 function assertSecretKey(key: string) {
   if (key.startsWith("sb_publishable_")) {
-    throw new Error("SUPABASE_SECRET_KEY must be a server-only secret or service-role key, not a publishable key.");
+    throw new Error(
+      "SUPABASE_SECRET_KEY must be a server-only secret or service-role key, not a publishable key.",
+    );
   }
 
   // If a JWT-formatted key is provided, reject an anon key by mistake.

@@ -147,10 +147,16 @@ export function DemoPaymentView({ code }: { code: string }) {
             Loading payment request…
           </span>
           <span className="skeleton skeleton-state-icon skeleton-center" aria-hidden="true" />
-          <span className="skeleton skeleton-line skeleton-w-35 skeleton-center" aria-hidden="true" />
+          <span
+            className="skeleton skeleton-line skeleton-w-35 skeleton-center"
+            aria-hidden="true"
+          />
           <span className="skeleton skeleton-heading" aria-hidden="true" />
           <span className="skeleton skeleton-line skeleton-center" aria-hidden="true" />
-          <span className="skeleton skeleton-line skeleton-line-short skeleton-center" aria-hidden="true" />
+          <span
+            className="skeleton skeleton-line skeleton-line-short skeleton-center"
+            aria-hidden="true"
+          />
           <span className="skeleton skeleton-total" aria-hidden="true" />
         </div>
       </PayFrame>
@@ -201,8 +207,8 @@ export function DemoPaymentView({ code }: { code: string }) {
             <StatusBadge status="pending_review" />
           </div>
           <p className="pay-state-note">
-            The merchant will compare this reference with their payment records. Keep your payment receipt
-            until they confirm.
+            The merchant will compare this reference with their payment records. Keep your payment
+            receipt until they confirm.
           </p>
           <div className="pay-state-actions">
             <Link href="/" className="button button-secondary">
@@ -215,7 +221,9 @@ export function DemoPaymentView({ code }: { code: string }) {
   }
 
   const alreadyPending =
-    effectiveStatus === "pending_review" || effectiveStatus === "submitted" || hasActiveSubmission(request);
+    effectiveStatus === "pending_review" ||
+    effectiveStatus === "submitted" ||
+    hasActiveSubmission(request);
   const isClosed =
     effectiveStatus === "expired" ||
     effectiveStatus === "manually_confirmed" ||
@@ -327,7 +335,8 @@ export function DemoPaymentView({ code }: { code: string }) {
           <section className="pay-form-panel" aria-labelledby="pay-form-title">
             <h2 id="pay-form-title">Payment reference</h2>
             <p className="pay-form-intro">
-              Use fictional details only. A reference goes to manual review and does not prove payment.
+              Use fictional details only. A reference goes to manual review and does not prove
+              payment.
             </p>
 
             <form className="customer-form" onSubmit={handleSubmit} noValidate>
@@ -495,8 +504,8 @@ export function DemoPaymentView({ code }: { code: string }) {
             <p className="pay-footnote">
               <LockIcon size={13} aria-hidden="true" />
               <span>
-                Saved in this browser only. Never share banking passwords, PINs, one-time codes or card
-                details.
+                Saved in this browser only. Never share banking passwords, PINs, one-time codes or
+                card details.
               </span>
             </p>
           </section>

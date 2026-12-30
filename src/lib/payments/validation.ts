@@ -67,12 +67,18 @@ export const publicCodeSchema = z
   .string({ error: "Payment request code is required." })
   .trim()
   .min(1, "Payment request code is required.")
-  .max(MAX_PUBLIC_CODE_LENGTH, `Payment request code must be ${MAX_PUBLIC_CODE_LENGTH} characters or fewer.`)
+  .max(
+    MAX_PUBLIC_CODE_LENGTH,
+    `Payment request code must be ${MAX_PUBLIC_CODE_LENGTH} characters or fewer.`,
+  )
   .regex(/^[A-Za-z0-9_-]+$/, "Invalid payment request code.");
 
 export const currencySchema = z
   .string({
-    error: (issue) => issue.input === undefined ? "Currency code is required." : "Currency must be a 3-letter uppercase ISO code.",
+    error: (issue) =>
+      issue.input === undefined
+        ? "Currency code is required."
+        : "Currency must be a 3-letter uppercase ISO code.",
   })
   .trim()
   .toUpperCase()
@@ -80,7 +86,10 @@ export const currencySchema = z
 
 export const amountMinorSchema = z
   .number({
-    error: (issue) => issue.input === undefined ? "Amount in minor units is required." : "Amount must be a positive integer in minor units.",
+    error: (issue) =>
+      issue.input === undefined
+        ? "Amount in minor units is required."
+        : "Amount must be a positive integer in minor units.",
   })
   .int("Amount must be an integer in minor units.")
   .safe("Amount exceeds the safe integer range.")
@@ -114,7 +123,10 @@ export const evidenceObjectPathSchema = z.preprocess(
   emptyToNull,
   z
     .string()
-    .max(MAX_EVIDENCE_PATH_LENGTH, `Evidence path must be ${MAX_EVIDENCE_PATH_LENGTH} characters or fewer.`)
+    .max(
+      MAX_EVIDENCE_PATH_LENGTH,
+      `Evidence path must be ${MAX_EVIDENCE_PATH_LENGTH} characters or fewer.`,
+    )
     .refine((value) => !value.includes("..") && !value.startsWith("/"), {
       message: "Invalid evidence object path.",
     })
@@ -133,7 +145,10 @@ export const createEvidenceUploadUrlSchema = z
     ),
     fileSizeBytes: z
       .number({
-        error: (issue) => issue.input === undefined ? "File size in bytes is required." : "File size must be a positive integer in bytes.",
+        error: (issue) =>
+          issue.input === undefined
+            ? "File size in bytes is required."
+            : "File size must be a positive integer in bytes.",
       })
       .int("File size must be an integer in bytes.")
       .safe("File size exceeds the safe integer range.")
@@ -155,10 +170,10 @@ export const idempotencyKeySchema = z
   )
   .regex(/^[A-Za-z0-9._:-]+$/, "Invalid Idempotency-Key header.");
 
-export const isoDateTimeSchema = z
-  .string()
-  .trim()
-  .datetime({ offset: true, message: "Timestamp must be an ISO-8601 date-time string with offset." });
+export const isoDateTimeSchema = z.string().trim().datetime({
+  offset: true,
+  message: "Timestamp must be an ISO-8601 date-time string with offset.",
+});
 
 export const createPaymentRequestSchema = z
   .object({
@@ -166,7 +181,10 @@ export const createPaymentRequestSchema = z
       .string({ error: "Description is required." })
       .trim()
       .min(1, "Add a short description for this payment request.")
-      .max(MAX_DESCRIPTION_LENGTH, `Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.`),
+      .max(
+        MAX_DESCRIPTION_LENGTH,
+        `Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.`,
+      ),
     amountMinor: amountMinorSchema,
     currency: currencySchema.default(DEFAULT_CURRENCY),
     expiresAt: z.preprocess(emptyToNull, isoDateTimeSchema.nullable()).default(null),
@@ -179,7 +197,10 @@ export const submitPaymentReferenceSchema = z
       .string({ error: "Provider name is required." })
       .trim()
       .min(1, "Provider name is required.")
-      .max(MAX_PROVIDER_NAME_LENGTH, `Provider name must be ${MAX_PROVIDER_NAME_LENGTH} characters or fewer.`),
+      .max(
+        MAX_PROVIDER_NAME_LENGTH,
+        `Provider name must be ${MAX_PROVIDER_NAME_LENGTH} characters or fewer.`,
+      ),
     transactionReference: z
       .string({ error: "Transaction reference is required." })
       .trim()
@@ -197,15 +218,21 @@ export const submitPaymentReferenceSchema = z
 export const reviewSubmissionSchema = z
   .object({
     decision: z.enum(["manually_confirmed", "rejected"], {
-      error: 'Only "manually_confirmed" or "rejected" are allowed. "verified" is reserved for payment-provider confirmation.',
+      error:
+        'Only "manually_confirmed" or "rejected" are allowed. "verified" is reserved for payment-provider confirmation.',
     }),
-    reason: z.preprocess(
-      emptyToNull,
-      z
-        .string()
-        .max(MAX_REVIEW_REASON_LENGTH, `Review reason must be ${MAX_REVIEW_REASON_LENGTH} characters or fewer.`)
-        .nullable(),
-    ).default(null),
+    reason: z
+      .preprocess(
+        emptyToNull,
+        z
+          .string()
+          .max(
+            MAX_REVIEW_REASON_LENGTH,
+            `Review reason must be ${MAX_REVIEW_REASON_LENGTH} characters or fewer.`,
+          )
+          .nullable(),
+      )
+      .default(null),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -263,11 +290,17 @@ export const listTransactionsQuerySchema = z
     currency: z.preprocess(emptyToUndefined, currencySchema.optional()),
     category: z.preprocess(
       emptyToUndefined,
-      z.string().max(MAX_CATEGORY_LENGTH, `category must be ${MAX_CATEGORY_LENGTH} characters or fewer.`).optional(),
+      z
+        .string()
+        .max(MAX_CATEGORY_LENGTH, `category must be ${MAX_CATEGORY_LENGTH} characters or fewer.`)
+        .optional(),
     ),
     q: z.preprocess(
       emptyToUndefined,
-      z.string().max(MAX_SEARCH_QUERY_LENGTH, `q must be ${MAX_SEARCH_QUERY_LENGTH} characters or fewer.`).optional(),
+      z
+        .string()
+        .max(MAX_SEARCH_QUERY_LENGTH, `q must be ${MAX_SEARCH_QUERY_LENGTH} characters or fewer.`)
+        .optional(),
     ),
     from: z.preprocess(emptyToUndefined, isoDateTimeSchema.optional()),
     to: z.preprocess(emptyToUndefined, isoDateTimeSchema.optional()),
@@ -307,13 +340,19 @@ export const createManualTransactionSchema = z
       .string({ error: "Description is required." })
       .trim()
       .min(1, "Add a description for this transaction.")
-      .max(MAX_DESCRIPTION_LENGTH, `Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.`),
+      .max(
+        MAX_DESCRIPTION_LENGTH,
+        `Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.`,
+      ),
     amountMinor: amountMinorSchema,
     currency: currencySchema.default(DEFAULT_CURRENCY),
     category: z
       .preprocess(
         emptyToNull,
-        z.string().max(MAX_CATEGORY_LENGTH, `Category must be ${MAX_CATEGORY_LENGTH} characters or fewer.`).nullable(),
+        z
+          .string()
+          .max(MAX_CATEGORY_LENGTH, `Category must be ${MAX_CATEGORY_LENGTH} characters or fewer.`)
+          .nullable(),
       )
       .default(null),
     occurredAt: z.preprocess(emptyToNull, isoDateTimeSchema.nullable()).default(null),

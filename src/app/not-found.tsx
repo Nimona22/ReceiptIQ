@@ -19,9 +19,7 @@ export default function NotFound() {
             <CompassIcon size={26} />
           </span>
           <h1>We couldn&apos;t find that page</h1>
-          <p>
-            Check the address or return to your overview to find a payment request.
-          </p>
+          <p>Check the address or return to your overview to find a payment request.</p>
           <div className="status-actions">
             <Link href="/" className="button button-primary">
               <ReceiptTextIcon size={16} />

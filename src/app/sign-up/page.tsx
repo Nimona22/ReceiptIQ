@@ -31,7 +31,10 @@ export default async function SignUpPage({ searchParams }: { searchParams: Searc
   }
 
   return (
-    <AuthLayout title="Create your account" description="Use email and password. Email confirmation may be required before you can sign in.">
+    <AuthLayout
+      title="Create your account"
+      description="Use email and password. Email confirmation may be required before you can sign in."
+    >
       {!configured ? <SupabaseSetupNotice /> : <SignUpForm next={next} />}
       <p className="auth-back">
         <Link className="text-link auth-back-link" href="/">

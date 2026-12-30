@@ -195,7 +195,11 @@ export function LiveReportsView({ context }: { context: LiveMerchantContext }) {
           <span className="table-meta">UTC date boundaries</span>
         </div>
 
-        <div className="filter-chips reports-preset-chips" role="group" aria-label="Quick date range presets">
+        <div
+          className="filter-chips reports-preset-chips"
+          role="group"
+          aria-label="Quick date range presets"
+        >
           {PRESET_OPTIONS.map((option) => (
             <button
               key={option.key}
@@ -209,7 +213,11 @@ export function LiveReportsView({ context }: { context: LiveMerchantContext }) {
           ))}
         </div>
 
-        <form className="ledger-secondary-filters reports-filter-form" onSubmit={handleApplyFilters} noValidate>
+        <form
+          className="ledger-secondary-filters reports-filter-form"
+          onSubmit={handleApplyFilters}
+          noValidate
+        >
           <div className="field ledger-inline-field">
             <label className="field-label" htmlFor="reports-currency">
               Currency
@@ -295,11 +303,7 @@ export function LiveReportsView({ context }: { context: LiveMerchantContext }) {
         <div className="form-error-banner review-feedback" role="alert">
           <CircleAlertIcon size={18} aria-hidden="true" />
           <span className="review-feedback-text">{error}</span>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => void load(appliedFilters)}
-          >
+          <button type="button" className="text-button" onClick={() => void load(appliedFilters)}>
             Retry
           </button>
         </div>

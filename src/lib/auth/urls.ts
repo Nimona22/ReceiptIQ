@@ -25,4 +25,3 @@ export function buildEmailRedirectTo(
   if (!base) return null;
   return `${base}/auth/callback?next=${encodeURIComponent(sanitizeNextPath(nextPath))}`;
 }
-

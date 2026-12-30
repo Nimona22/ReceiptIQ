@@ -2,13 +2,7 @@
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
-import {
-  BanknoteIcon,
-  CircleAlertIcon,
-  PlusIcon,
-  SearchIcon,
-  XIcon,
-} from "@/components/icons";
+import { BanknoteIcon, CircleAlertIcon, PlusIcon, SearchIcon, XIcon } from "@/components/icons";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Toast } from "@/components/ui/toast";
 import {
@@ -18,11 +12,7 @@ import {
   parseDecimalToMinorUnits,
 } from "@/lib/payments/format";
 import type { LiveMerchantContext } from "@/lib/payments/server-page";
-import type {
-  PaginatedResult,
-  ReportsSummaryDTO,
-  TransactionDTO,
-} from "@/lib/payments/service";
+import type { PaginatedResult, ReportsSummaryDTO, TransactionDTO } from "@/lib/payments/service";
 
 type TypeFilter = "all" | "income" | "expense";
 type SourceFilter = "all" | "manual" | "receipt" | "payment_provider";
@@ -289,7 +279,10 @@ export function LiveTransactionsView({ context }: { context: LiveMerchantContext
           <div className="panel-heading">
             <div>
               <h2 id="manual-tx-title">Record manual transaction</h2>
-              <p>Saved with source “Manual”. Manual entries are distinct from provider-verified payments.</p>
+              <p>
+                Saved with source “Manual”. Manual entries are distinct from provider-verified
+                payments.
+              </p>
             </div>
           </div>
 
@@ -447,9 +440,10 @@ export function LiveTransactionsView({ context }: { context: LiveMerchantContext
                 </div>
               </div>
               <p className="field-hint">
-                Income sources — Manual: {formatMoneyMinor(bucket.manualIncomeMinor, bucket.currency)}{" "}
-                · Provider: {formatMoneyMinor(bucket.providerIncomeMinor, bucket.currency)} ·
-                Receipt: {formatMoneyMinor(bucket.receiptIncomeMinor, bucket.currency)}
+                Income sources — Manual:{" "}
+                {formatMoneyMinor(bucket.manualIncomeMinor, bucket.currency)} · Provider:{" "}
+                {formatMoneyMinor(bucket.providerIncomeMinor, bucket.currency)} · Receipt:{" "}
+                {formatMoneyMinor(bucket.receiptIncomeMinor, bucket.currency)}
               </p>
             </div>
           ))
@@ -665,9 +659,7 @@ export function LiveTransactionsView({ context }: { context: LiveMerchantContext
                         </td>
                         <td data-label="Source">{SOURCE_LABELS[tx.source]}</td>
                         <td data-label="Occurred">
-                          <time dateTime={tx.occurredAt}>
-                            {formatLocalDateTime(tx.occurredAt)}
-                          </time>
+                          <time dateTime={tx.occurredAt}>{formatLocalDateTime(tx.occurredAt)}</time>
                         </td>
                         <td className="money" data-label="Amount">
                           {formatMoneyMinor(signedMinor, tx.currency)}

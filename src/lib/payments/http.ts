@@ -61,7 +61,9 @@ export function jsonServiceResult<T>(
   return jsonSuccess(result.data, successStatus, extraHeaders);
 }
 
-export async function readJsonBody(request: Request): Promise<ServiceResult<Record<string, unknown>>> {
+export async function readJsonBody(
+  request: Request,
+): Promise<ServiceResult<Record<string, unknown>>> {
   let body: unknown;
   try {
     body = await request.json();
@@ -82,7 +84,9 @@ export async function readJsonBody(request: Request): Promise<ServiceResult<Reco
   return { ok: true, data: body as Record<string, unknown> };
 }
 
-export function searchParamsToObject(searchParams: URLSearchParams): Record<string, string | undefined> {
+export function searchParamsToObject(
+  searchParams: URLSearchParams,
+): Record<string, string | undefined> {
   const result: Record<string, string | undefined> = {};
   for (const [key, value] of searchParams.entries()) {
     result[key] = value;
@@ -116,8 +120,7 @@ export async function createPublicSupabaseClient(): Promise<
 }
 
 export function createStorageAdminClient():
-  | { ok: true; supabase: SupabaseClient<Database> }
-  | { ok: false; response: NextResponse } {
+  { ok: true; supabase: SupabaseClient<Database> } | { ok: false; response: NextResponse } {
   if (!isSupabaseAdminConfigured()) {
     return {
       ok: false,

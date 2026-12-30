@@ -1,11 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import {
-  signInWithPassword,
-  signOutAuth,
-  signUpWithPassword,
-} from "@/lib/auth/flows";
+import { signInWithPassword, signOutAuth, signUpWithPassword } from "@/lib/auth/flows";
 import type { FormState } from "@/lib/auth/form-state";
 import { sanitizeNextPath } from "@/lib/auth/routing";
 import { readFormField, resolveAppUrl } from "@/lib/auth/server-helpers";
@@ -15,7 +11,10 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 const NOT_CONFIGURED = "Authentication is not configured yet.";
 
-export async function signInAction(_previousState: FormState, formData: FormData): Promise<FormState> {
+export async function signInAction(
+  _previousState: FormState,
+  formData: FormData,
+): Promise<FormState> {
   if (!isSupabaseConfigured()) {
     return { status: "error", message: NOT_CONFIGURED };
   }
@@ -34,7 +33,10 @@ export async function signInAction(_previousState: FormState, formData: FormData
   redirect(next);
 }
 
-export async function signUpAction(_previousState: FormState, formData: FormData): Promise<FormState> {
+export async function signUpAction(
+  _previousState: FormState,
+  formData: FormData,
+): Promise<FormState> {
   if (!isSupabaseConfigured()) {
     return { status: "error", message: NOT_CONFIGURED };
   }
@@ -76,7 +78,10 @@ export async function signUpAction(_previousState: FormState, formData: FormData
   redirect(next);
 }
 
-export async function signOutAction(_previousState: FormState, _formData: FormData): Promise<FormState> {
+export async function signOutAction(
+  _previousState: FormState,
+  _formData: FormData,
+): Promise<FormState> {
   void _previousState;
   void _formData;
   if (!isSupabaseConfigured()) {

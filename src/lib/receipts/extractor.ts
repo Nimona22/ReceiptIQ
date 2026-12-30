@@ -16,11 +16,7 @@ import { receiptDateSchema } from "./validation";
 export const DEFAULT_AI_TIMEOUT_MS = 15_000;
 export const MAX_AI_OUTPUT_CHARS = 16_384;
 
-export const EXTRACTABLE_IMAGE_CONTENT_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-] as const;
+export const EXTRACTABLE_IMAGE_CONTENT_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 
 export type ExtractableImageContentType = (typeof EXTRACTABLE_IMAGE_CONTENT_TYPES)[number];
 
@@ -31,7 +27,10 @@ export type AiExtractorConfig = {
 };
 
 function assertServerRuntime() {
-  if ("window" in globalThis && typeof (globalThis as { window?: unknown }).window !== "undefined") {
+  if (
+    "window" in globalThis &&
+    typeof (globalThis as { window?: unknown }).window !== "undefined"
+  ) {
     throw new Error("AI receipt extractor can only be used on the server.");
   }
 }
@@ -70,10 +69,7 @@ export const receiptExtractionSuggestionSchema = z
 export type ReceiptExtractionSuggestion = z.infer<typeof receiptExtractionSuggestionSchema>;
 
 export type AiExtractionFailureReason =
-  | "timeout"
-  | "upstream_error"
-  | "invalid_output"
-  | "schema_validation";
+  "timeout" | "upstream_error" | "invalid_output" | "schema_validation";
 
 export type AiExtractionResult =
   | { ok: true; suggestion: ReceiptExtractionSuggestion }
@@ -83,8 +79,8 @@ export function isAiExtractorConfigured(): boolean {
   assertServerRuntime();
   return Boolean(
     process.env.AI_BASE_URL?.trim() &&
-      process.env.AI_API_KEY?.trim() &&
-      process.env.AI_MODEL?.trim(),
+    process.env.AI_API_KEY?.trim() &&
+    process.env.AI_MODEL?.trim(),
   );
 }
 
@@ -247,13 +243,17 @@ export async function extractReceiptWithAi(params: {
     return {
       ok: false,
       reason: "invalid_output",
-      message: "Automatic extraction returned an unreadable response; enter receipt details manually.",
+      message:
+        "Automatic extraction returned an unreadable response; enter receipt details manually.",
     };
   }
 
-  const firstChoice = body && typeof body === "object" && "choices" in body && Array.isArray(body.choices)
-    ? body.choices[0] : null;
-  const rawContent = typeof firstChoice?.message?.content === "string" ? firstChoice.message.content : null;
+  const firstChoice =
+    body && typeof body === "object" && "choices" in body && Array.isArray(body.choices)
+      ? body.choices[0]
+      : null;
+  const rawContent =
+    typeof firstChoice?.message?.content === "string" ? firstChoice.message.content : null;
 
   if (!rawContent) {
     return {
@@ -288,7 +288,8 @@ export async function extractReceiptWithAi(params: {
     return {
       ok: false,
       reason: "schema_validation",
-      message: "Automatic extraction output did not pass validation; enter receipt details manually.",
+      message:
+        "Automatic extraction output did not pass validation; enter receipt details manually.",
     };
   }
 

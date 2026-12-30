@@ -1,11 +1,6 @@
 import Link from "next/link";
 import { AuthLayout } from "@/components/auth/auth-layout";
-import {
-  ArrowRightIcon,
-  BuildingIcon,
-  CircleAlertIcon,
-  UserIcon,
-} from "@/components/icons";
+import { ArrowRightIcon, BuildingIcon, CircleAlertIcon, UserIcon } from "@/components/icons";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import type { MerchantGateContext } from "@/lib/payments/server-page";
 
@@ -57,9 +52,7 @@ export function MerchantAccessGate({ context }: { context: MerchantGateContext }
           <span className="empty-state-icon" aria-hidden="true">
             {needsProfile ? <UserIcon size={22} /> : <BuildingIcon size={22} />}
           </span>
-          <h1>
-            {needsProfile ? "Create your profile first" : "Set up your merchant workspace"}
-          </h1>
+          <h1>{needsProfile ? "Create your profile first" : "Set up your merchant workspace"}</h1>
           <p>
             {needsProfile
               ? "Complete your account profile and merchant workspace before creating payment requests or reviewing submissions."

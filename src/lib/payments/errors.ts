@@ -16,14 +16,15 @@ export type ServiceError = {
   retryAfterSeconds?: number;
 };
 
-export type ServiceResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: ServiceError };
+export type ServiceResult<T> = { ok: true; data: T } | { ok: false; error: ServiceError };
 
-export type DbErrorLike = {
-  code?: string | null;
-  message?: string | null;
-} | null | undefined;
+export type DbErrorLike =
+  | {
+      code?: string | null;
+      message?: string | null;
+    }
+  | null
+  | undefined;
 
 export type WorkflowContext = "submission" | "review" | "public_lookup" | "transaction" | "receipt";
 
@@ -56,7 +57,10 @@ const SAFE_VALIDATION_PATTERNS: ReadonlyArray<{ match: RegExp; message: string }
     match: /transaction reference is too long/i,
     message: "Transaction reference must be 120 characters or fewer.",
   },
-  { match: /submitted amount must be greater than zero/i, message: "Submitted amount must be greater than zero." },
+  {
+    match: /submitted amount must be greater than zero/i,
+    message: "Submitted amount must be greater than zero.",
+  },
   { match: /invalid evidence object path/i, message: "Invalid evidence object path." },
   { match: /invalid idempotency key/i, message: "Invalid Idempotency-Key header." },
   {
@@ -234,7 +238,11 @@ export function mapWorkflowRpcError(error: DbErrorLike, context: WorkflowContext
     return makeError(403, "FORBIDDEN", "You are not authorized to perform this action.");
   }
 
-  return makeError(500, "INTERNAL_ERROR", "We couldn't complete this request right now. Please try again.");
+  return makeError(
+    500,
+    "INTERNAL_ERROR",
+    "We couldn't complete this request right now. Please try again.",
+  );
 }
 
 export function mapDatabaseQueryError(error: DbErrorLike, fallbackMessage: string): ServiceError {

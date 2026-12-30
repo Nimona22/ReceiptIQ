@@ -10,7 +10,11 @@ const RATE_LIMIT_ERROR = "Too many attempts. Wait a moment and try again.";
 
 export function mapSignUpError(error: AuthErrorLike | null | undefined): string {
   if (!error) return GENERIC_SIGN_UP_ERROR;
-  if (error.status === 429 || error.code === "over_email_send_rate_limit" || error.code === "over_request_rate_limit") {
+  if (
+    error.status === 429 ||
+    error.code === "over_email_send_rate_limit" ||
+    error.code === "over_request_rate_limit"
+  ) {
     return RATE_LIMIT_ERROR;
   }
   switch (error.code) {
@@ -51,13 +55,20 @@ export function mapSignOutError(): string {
 
 export function mapResendError(error: AuthErrorLike | null | undefined): string | null {
   if (!error) return null;
-  if (error.status === 429 || error.code === "over_email_send_rate_limit" || error.code === "over_request_rate_limit") {
+  if (
+    error.status === 429 ||
+    error.code === "over_email_send_rate_limit" ||
+    error.code === "over_request_rate_limit"
+  ) {
     return RATE_LIMIT_ERROR;
   }
   return null;
 }
 
-export function getAuthPageMessage(input: { error?: string | null; status?: string | null }): string | null {
+export function getAuthPageMessage(input: {
+  error?: string | null;
+  status?: string | null;
+}): string | null {
   if (input.error) {
     switch (input.error) {
       case "callback_failed":

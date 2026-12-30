@@ -9,7 +9,13 @@ type EmptyStateProps = {
   action?: ReactNode;
 };
 
-export function EmptyState({ icon: Icon, title, description, tone = "brand", action }: EmptyStateProps) {
+export function EmptyState({
+  icon: Icon,
+  title,
+  description,
+  tone = "brand",
+  action,
+}: EmptyStateProps) {
   return (
     <div className={`empty-state empty-state-${tone}`}>
       <span className="empty-state-icon" aria-hidden="true">

@@ -24,8 +24,8 @@ export function SignUpForm({ next }: { next: string }) {
         </span>
         <h2>Check your email</h2>
         <p>
-          We sent a confirmation link to <strong>{state.email}</strong>. Confirm your address, then sign in to access
-          your workspace.
+          We sent a confirmation link to <strong>{state.email}</strong>. Confirm your address, then
+          sign in to access your workspace.
         </p>
         {state.message ? <p className="helper-note confirmation-note">{state.message}</p> : null}
         <ResendConfirmation email={state.email} next={next} />
@@ -101,7 +101,11 @@ export function SignUpForm({ next }: { next: string }) {
         />
       </div>
 
-      <button className="button button-primary button-full auth-submit" type="submit" disabled={pending}>
+      <button
+        className="button button-primary button-full auth-submit"
+        type="submit"
+        disabled={pending}
+      >
         {pending ? "Creating account…" : "Create account"}
         {pending ? null : <ArrowRightIcon size={16} />}
       </button>

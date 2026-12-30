@@ -20,11 +20,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Toast } from "@/components/ui/toast";
-import {
-  formatLocalDateTime,
-  formatMoneyMinor,
-  getApiErrorMessage,
-} from "@/lib/payments/format";
+import { formatLocalDateTime, formatMoneyMinor, getApiErrorMessage } from "@/lib/payments/format";
 import type { LiveMerchantContext } from "@/lib/payments/server-page";
 import type {
   EnrichedPaymentSubmissionDTO,
@@ -151,8 +147,7 @@ export function LiveReviewView({ context }: { context: LiveMerchantContext }) {
         ...verifiedPage.items,
         ...rejectedPage.items,
       ].sort(
-        (a, b) =>
-          Date.parse(b.reviewedAt ?? b.createdAt) - Date.parse(a.reviewedAt ?? a.createdAt),
+        (a, b) => Date.parse(b.reviewedAt ?? b.createdAt) - Date.parse(a.reviewedAt ?? a.createdAt),
       );
 
       setPending(combinedPending);
@@ -223,8 +218,7 @@ export function LiveReviewView({ context }: { context: LiveMerchantContext }) {
             : response.status === 404
               ? "No evidence file is available for this submission."
               : "We couldn't open the evidence file right now.";
-        const message =
-          response.status === 503 ? fallback : getApiErrorMessage(payload, fallback);
+        const message = response.status === 503 ? fallback : getApiErrorMessage(payload, fallback);
         setFeedback(message);
         return;
       }
@@ -324,9 +318,7 @@ export function LiveReviewView({ context }: { context: LiveMerchantContext }) {
   const showPendingSection = filter === "pending_review" || filter === "all";
   const showReviewedSection = filter !== "pending_review";
   const filteredReviewed =
-    filter === "all"
-      ? reviewed
-      : reviewed.filter((submission) => submission.status === filter);
+    filter === "all" ? reviewed : reviewed.filter((submission) => submission.status === filter);
 
   const dialogIsReject = pendingAction?.type === "reject";
 
@@ -628,9 +620,8 @@ export function LiveReviewView({ context }: { context: LiveMerchantContext }) {
             <div>
               <h2 id="reviewed-heading">{reviewedHeadingText}</h2>
               <p>
-                {filteredReviewed.length}{" "}
-                {filteredReviewed.length === 1 ? "record" : "records"}. Manual confirmation is
-                distinct from provider verification.
+                {filteredReviewed.length} {filteredReviewed.length === 1 ? "record" : "records"}.
+                Manual confirmation is distinct from provider verification.
               </p>
             </div>
           </div>
@@ -674,7 +665,8 @@ export function LiveReviewView({ context }: { context: LiveMerchantContext }) {
                         </td>
                         <td className="money" data-label="Amount">
                           {formatMoneyMinor(
-                            submission.submittedAmountMinor ?? submission.paymentRequest.amountMinor,
+                            submission.submittedAmountMinor ??
+                              submission.paymentRequest.amountMinor,
                             submission.currency ?? submission.paymentRequest.currency,
                           )}
                         </td>

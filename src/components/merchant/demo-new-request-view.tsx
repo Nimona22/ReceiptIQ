@@ -73,7 +73,10 @@ export function DemoNewRequestView() {
 
   const amountNumber = Number(amount);
   const previewAmountMinor =
-    amount.trim() && Number.isFinite(amountNumber) && amountNumber > 0 && amountNumber <= MAX_AMOUNT_BIRR
+    amount.trim() &&
+    Number.isFinite(amountNumber) &&
+    amountNumber > 0 &&
+    amountNumber <= MAX_AMOUNT_BIRR
       ? Math.round(amountNumber * 100)
       : 0;
   const expiryText = EXPIRY_LABELS[expiry] ?? EXPIRY_LABELS["24"];
@@ -123,7 +126,12 @@ export function DemoNewRequestView() {
       pendingCount={hydrated ? countAwaitingReview(store) : undefined}
     >
       <div className="form-layout">
-        <form className="panel form-panel" onSubmit={handleSubmit} noValidate aria-labelledby="request-form-title">
+        <form
+          className="panel form-panel"
+          onSubmit={handleSubmit}
+          noValidate
+          aria-labelledby="request-form-title"
+        >
           <div className="form-section-title">
             <span className="step-number" aria-hidden="true">
               <ReceiptTextIcon size={18} />
@@ -282,7 +290,9 @@ export function DemoNewRequestView() {
           <ol className="next-steps">
             <li>Open the customer link in another tab of this browser.</li>
             <li>Submit a fictional payment reference. No money moves in the demo.</li>
-            <li>Compare the details with your records before confirming or rejecting the submission.</li>
+            <li>
+              Compare the details with your records before confirming or rejecting the submission.
+            </li>
           </ol>
         </aside>
       </div>

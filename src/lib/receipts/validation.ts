@@ -64,9 +64,7 @@ export const receiptDateSchema = z
     if (!year || !month || !day) return false;
     const dt = new Date(Date.UTC(year, month - 1, day));
     return (
-      dt.getUTCFullYear() === year &&
-      dt.getUTCMonth() === month - 1 &&
-      dt.getUTCDate() === day
+      dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day
     );
   }, "Enter a valid calendar date.");
 
@@ -84,10 +82,12 @@ const merchantLabelSchema = z.preprocess(
 const receiptFieldsObject = {
   merchantLabel: merchantLabelSchema.default(null),
   receiptDate: z.preprocess(emptyToNull, receiptDateSchema.nullable()).default(null),
-  totalMinor: z.preprocess(
-    (value) => (value === undefined || value === null ? null : value),
-    amountMinorSchema.nullable(),
-  ).default(null),
+  totalMinor: z
+    .preprocess(
+      (value) => (value === undefined || value === null ? null : value),
+      amountMinorSchema.nullable(),
+    )
+    .default(null),
   currency: z.preprocess(emptyToNull, currencySchema.nullable()).default(null),
 };
 

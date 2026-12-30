@@ -69,7 +69,10 @@ export function ConfirmDialog({
       }}
     >
       <div className="dialog-body">
-        <span className={tone === "danger" ? "dialog-icon danger" : "dialog-icon"} aria-hidden="true">
+        <span
+          className={tone === "danger" ? "dialog-icon danger" : "dialog-icon"}
+          aria-hidden="true"
+        >
           {icon ?? <CircleAlertIcon size={22} />}
         </span>
         <h2 id={titleId} className="dialog-title">
@@ -80,7 +83,13 @@ export function ConfirmDialog({
         </p>
         {children}
         <div className="dialog-actions">
-          <button type="button" className="button button-secondary" onClick={onCancel} disabled={busy} autoFocus>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={onCancel}
+            disabled={busy}
+            autoFocus
+          >
             {cancelLabel}
           </button>
           <button

@@ -26,9 +26,7 @@ export default function GlobalError({
             <CircleAlertIcon size={26} />
           </span>
           <h1>Something went wrong</h1>
-          <p>
-            We couldn&apos;t load this page. Check your connection and try again.
-          </p>
+          <p>We couldn&apos;t load this page. Check your connection and try again.</p>
           <div className="status-actions">
             <button type="button" className="button button-primary" onClick={reset}>
               <RotateCcwIcon size={16} />

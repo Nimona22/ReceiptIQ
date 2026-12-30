@@ -48,7 +48,12 @@ function matchesFilter(status: RequestStatus, filter: StatusFilter): boolean {
     case "manually_confirmed":
       return status === "manually_confirmed";
     case "closed":
-      return status === "rejected" || status === "expired" || status === "cancelled" || status === "verified";
+      return (
+        status === "rejected" ||
+        status === "expired" ||
+        status === "cancelled" ||
+        status === "verified"
+      );
   }
 }
 
@@ -167,7 +172,8 @@ function DemoRequestsContent() {
             <div className="created-banner-copy">
               <strong>Payment request created</strong>
               <p>
-                {createdRequest.description} · <span className="reference-value">{createdRequest.publicCode}</span>
+                {createdRequest.description} ·{" "}
+                <span className="reference-value">{createdRequest.publicCode}</span>
               </p>
             </div>
           </div>
@@ -178,7 +184,11 @@ function DemoRequestsContent() {
               onClick={() => copyLink(createdRequest.publicCode, createdRequest.description)}
               aria-label={`Copy payment link for ${createdRequest.description}`}
             >
-              {copiedCode === createdRequest.publicCode ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
+              {copiedCode === createdRequest.publicCode ? (
+                <CheckIcon size={15} />
+              ) : (
+                <CopyIcon size={15} />
+              )}
               {copiedCode === createdRequest.publicCode ? "Copied" : "Copy payment link"}
             </button>
             <Link
@@ -288,7 +298,9 @@ function DemoRequestsContent() {
                 <tr>
                   <th scope="col">Description</th>
                   <th scope="col">Created</th>
-                  <th scope="col" className="money">Amount</th>
+                  <th scope="col" className="money">
+                    Amount
+                  </th>
                   <th scope="col">Submissions</th>
                   <th scope="col">Status</th>
                   <th scope="col">Share link</th>
@@ -336,9 +348,7 @@ function DemoRequestsContent() {
 
       <p className="helper-note helper-note-inline">
         <InfoIcon size={15} aria-hidden="true" />
-        <span>
-          Links only collect references for manual review. They cannot transfer money.
-        </span>
+        <span>Links only collect references for manual review. They cannot transfer money.</span>
       </p>
 
       <Toast message={toast} onDismiss={() => setToast(null)} />

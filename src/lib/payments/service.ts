@@ -7,12 +7,7 @@ import type {
   TransactionSource,
   TransactionType,
 } from "../supabase/database.types";
-import {
-  fail,
-  mapDatabaseQueryError,
-  mapWorkflowRpcError,
-  type ServiceResult,
-} from "./errors";
+import { fail, mapDatabaseQueryError, mapWorkflowRpcError, type ServiceResult } from "./errors";
 import {
   createEvidenceUploadUrlSchema,
   createManualTransactionSchema,
@@ -206,8 +201,7 @@ const PAYMENT_REQUEST_COLUMNS =
   "id, merchant_id, public_code, description, amount_minor, currency, status, expires_at, created_by, created_at, updated_at";
 const PAYMENT_SUBMISSION_COLUMNS =
   "id, payment_request_id, customer_user_id, provider_name, transaction_reference, evidence_object_path, submitted_amount_minor, currency, status, review_reason, reviewed_by, reviewed_at, created_at, updated_at";
-const PAYMENT_SUBMISSION_WITH_REQUEST_COLUMNS =
-  `${PAYMENT_SUBMISSION_COLUMNS}, payment_requests!inner(id, public_code, description, amount_minor, currency, status, merchant_id)`;
+const PAYMENT_SUBMISSION_WITH_REQUEST_COLUMNS = `${PAYMENT_SUBMISSION_COLUMNS}, payment_requests!inner(id, public_code, description, amount_minor, currency, status, merchant_id)`;
 const TRANSACTION_COLUMNS =
   "id, merchant_id, owner_user_id, payment_submission_id, receipt_id, transaction_type, description, category, amount_minor, currency, occurred_at, source, created_at, updated_at";
 const SUMMARY_COLUMNS = "transaction_type, source, amount_minor, currency";
@@ -354,7 +348,11 @@ export function calculateTransactionsSummary(
   for (const row of rows) {
     const amount = parseRowAmountMinor(row.amount_minor);
     if (amount === null) {
-      return fail(500, "INTERNAL_ERROR", "Encountered an invalid transaction amount while summarizing.");
+      return fail(
+        500,
+        "INTERNAL_ERROR",
+        "Encountered an invalid transaction amount while summarizing.",
+      );
     }
 
     const currency = trimCurrency(row.currency);
@@ -389,7 +387,11 @@ export function calculateTransactionsSummary(
       bucket.expenseMinor += amount;
       bucket.expenseCount += 1;
     } else {
-      return fail(500, "INTERNAL_ERROR", "Encountered an invalid transaction type while summarizing.");
+      return fail(
+        500,
+        "INTERNAL_ERROR",
+        "Encountered an invalid transaction type while summarizing.",
+      );
     }
   }
 
@@ -571,7 +573,10 @@ export async function getPaymentRequestDetailForMerchant(
   if (submissionsResult.error) {
     return {
       ok: false,
-      error: mapDatabaseQueryError(submissionsResult.error, "We couldn't load payment submissions."),
+      error: mapDatabaseQueryError(
+        submissionsResult.error,
+        "We couldn't load payment submissions.",
+      ),
     };
   }
 

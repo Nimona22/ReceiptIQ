@@ -1,0 +1,8 @@
+{
+  "minTokens": 50,
+  "minLines": 5,
+  "ignore": ["**/database.types.ts"],
+  "reporters": ["console", "json"],
+  "output": "out/quality/duplication",
+  "threshold": 9
+}

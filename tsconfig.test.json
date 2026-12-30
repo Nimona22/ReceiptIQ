@@ -12,5 +12,5 @@
     "outDir": ".test-dist",
     "rootDir": "."
   },
-  "include": ["src/lib/demo-domain.ts", "tests/**/*.ts"]
+  "include": ["src/lib/demo-domain.ts", "src/lib/supabase/config.ts", "tests/**/*.ts"]
 }

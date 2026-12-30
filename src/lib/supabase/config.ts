@@ -17,7 +17,10 @@ function assertPublishableKey(key: string) {
   if (parts.length === 3 && parts[1] && typeof atob === "function") {
     try {
       const normalized = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-      const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), "=");
+      const padded = normalized.padEnd(
+        normalized.length + ((4 - (normalized.length % 4)) % 4),
+        "=",
+      );
       const bytes = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
       const payload = JSON.parse(new TextDecoder().decode(bytes)) as { role?: unknown };
       if (payload.role === "service_role") {

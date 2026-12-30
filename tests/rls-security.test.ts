@@ -8,7 +8,9 @@ import { PGlite, type Transaction } from "@electric-sql/pglite";
 const requireFromHere = createRequire(__filename);
 // PGlite's contrib subpath has ESM-only type metadata, so load its CJS build
 // through createRequire for the CommonJS test runner.
-const { pgcrypto } = requireFromHere("@electric-sql/pglite/contrib/pgcrypto") as { pgcrypto: unknown };
+const { pgcrypto } = requireFromHere("@electric-sql/pglite/contrib/pgcrypto") as {
+  pgcrypto: unknown;
+};
 
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
@@ -57,7 +59,9 @@ alter default privileges in schema public grant all on sequences to anon, authen
 alter default privileges in schema public grant all on functions to anon, authenticated;
 `;
 
-async function createTestDatabase(): Promise<PGlite> {
+async function createTestDatabase(
+  beforeWorkflowUpgrade?: (db: PGlite) => Promise<void>,
+): Promise<PGlite> {
   const db = new PGlite({ extensions: { pgcrypto } as never });
   await db.exec(SUPABASE_BASELINE_SQL);
 
@@ -68,14 +72,19 @@ async function createTestDatabase(): Promise<PGlite> {
     .sort();
 
   for (const file of migrationFiles) {
+    if (file.startsWith("0004_") && beforeWorkflowUpgrade) await beforeWorkflowUpgrade(db);
     const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
     await db.exec(sql);
   }
 
-  await db.query(
-    "insert into auth.users (id, email) values ($1, $2), ($3, $4), ($5, $6)",
-    [USER_A, "alice@example.test", USER_B, "bob@example.test", USER_C, "carol@example.test"],
-  );
+  await db.query("insert into auth.users (id, email) values ($1, $2), ($3, $4), ($5, $6)", [
+    USER_A,
+    "alice@example.test",
+    USER_B,
+    "bob@example.test",
+    USER_C,
+    "carol@example.test",
+  ]);
 
   return db;
 }
@@ -125,7 +134,10 @@ function asServiceRole<T>(db: PGlite, run: (tx: Transaction) => Promise<T>): Pro
 }
 
 async function seedProfile(db: PGlite, id: string, displayName: string): Promise<void> {
-  await db.query("insert into public.profiles (id, display_name) values ($1, $2)", [id, displayName]);
+  await db.query("insert into public.profiles (id, display_name) values ($1, $2)", [
+    id,
+    displayName,
+  ]);
 }
 
 async function seedMerchant(db: PGlite, userId: string, displayName: string): Promise<string> {
@@ -236,10 +248,11 @@ async function reviewAs(
   reason: string | null = null,
 ): Promise<ReviewResult> {
   const result = await asUser(db, userId, (tx) =>
-    tx.query<ReviewResult>(
-      "select * from public.review_payment_submission($1, $2, $3)",
-      [submissionId, decision, reason],
-    ),
+    tx.query<ReviewResult>("select * from public.review_payment_submission($1, $2, $3)", [
+      submissionId,
+      decision,
+      reason,
+    ]),
   );
   const row = result.rows[0];
   assert.ok(row, "review_payment_submission should return a row");
@@ -264,6 +277,63 @@ type PolicyRow = {
 };
 
 describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)", () => {
+  it("upgrades a populated Phase 1A schema without losing requests, ledger values or tenant isolation", async () => {
+    const legacyOwner = "99999999-9999-4999-8999-999999999999";
+    let merchantId = "";
+    let requestId = "";
+    const db = await createTestDatabase(async (legacy) => {
+      await legacy.query("insert into auth.users (id, email) values ($1, 'upgrade@example.test')", [
+        legacyOwner,
+      ]);
+      await seedProfile(legacy, legacyOwner, "Fictional upgrade owner");
+      merchantId = await seedMerchant(legacy, legacyOwner, "Fictional upgrade shop");
+      const request = await legacy.query<{ id: string }>(
+        "insert into public.payment_requests (merchant_id, description, amount_minor, currency, created_by) values ($1, 'Existing request', 12501, 'ETB', $2) returning id",
+        [merchantId, legacyOwner],
+      );
+      requestId = request.rows[0]!.id;
+      await legacy.query(
+        "insert into public.transactions (merchant_id, owner_user_id, transaction_type, description, amount_minor, currency, occurred_at, source) values ($1, $2, 'income', 'Existing sale', 12501, 'ETB', '2026-01-01T00:00:00Z', 'manual')",
+        [merchantId, legacyOwner],
+      );
+    });
+    try {
+      const rows = await asUser(db, legacyOwner, (tx) =>
+        tx.query<{ status: string; amount: string }>(
+          "select status, amount_minor::text as amount from public.payment_requests where id = $1",
+          [requestId],
+        ),
+      );
+      assert.deepEqual(rows.rows, [{ status: "created", amount: "12501" }]);
+      const sub = await submitAs(db, null, {
+        publicCode: (
+          await db.query<{ public_code: string }>(
+            "select public_code from public.payment_requests where id = $1",
+            [requestId],
+          )
+        ).rows[0]!.public_code,
+        provider: "Fictional",
+        reference: "UPGRADE-001",
+        amountMinor: 12501,
+      });
+      assert.equal(sub.status, "pending_review");
+      await reviewAs(db, legacyOwner, sub.submission_id, "manually_confirmed");
+      const total = await asUser(db, legacyOwner, (tx) =>
+        tx.query<{ amount: string; count: number }>(
+          "select sum(amount_minor)::text as amount, count(*)::int as count from public.transactions where merchant_id = $1",
+          [merchantId],
+        ),
+      );
+      assert.deepEqual(total.rows, [{ amount: "25002", count: 2 }]);
+      const other = await asUser(db, USER_B, (tx) =>
+        tx.query("select id from public.transactions where merchant_id = $1", [merchantId]),
+      );
+      assert.equal(other.rows.length, 0);
+    } finally {
+      await db.close();
+    }
+  });
+
   it("preserves merchant isolation and exact income through evidence and review retries", async () => {
     await withDatabase(async (db) => {
       await db.exec(fs.readFileSync("supabase/tests/payment-integrity.sql", "utf8"));
@@ -272,11 +342,7 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
 
   it("enables RLS everywhere and applies least-privilege financial policies and grants", async () => {
     await withDatabase(async (db) => {
-      const tables = [
-        "profiles",
-        "merchants",
-        ...FINANCIAL_TABLES,
-      ];
+      const tables = ["profiles", "merchants", ...FINANCIAL_TABLES];
       const rlsRows = await db.query<{ relname: string; relrowsecurity: boolean }>(
         `select relname, relrowsecurity
          from pg_class
@@ -294,16 +360,23 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
          order by tablename, policyname`,
       );
 
-      const policiesFor = (table: string) => policyRows.rows.filter((row) => row.tablename === table);
+      const policiesFor = (table: string) =>
+        policyRows.rows.filter((row) => row.tablename === table);
 
       const profilePolicies = policiesFor("profiles");
       assert.equal(profilePolicies.length, 3);
       for (const policy of profilePolicies) {
         const roles = Array.isArray(policy.roles) ? policy.roles : [policy.roles];
-        assert.ok(roles.includes("authenticated"), `${policy.policyname} should target authenticated only`);
+        assert.ok(
+          roles.includes("authenticated"),
+          `${policy.policyname} should target authenticated only`,
+        );
         assert.ok(!roles.includes("anon"), `${policy.policyname} must not target anon`);
         assert.ok(!roles.includes("public"), `${policy.policyname} must not target public`);
-        assert.ok((policy.qual ?? "").includes("auth.uid()") || (policy.with_check ?? "").includes("auth.uid()"));
+        assert.ok(
+          (policy.qual ?? "").includes("auth.uid()") ||
+            (policy.with_check ?? "").includes("auth.uid()"),
+        );
       }
 
       const profileInsert = profilePolicies.find((policy) => policy.cmd === "INSERT");
@@ -369,17 +442,28 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       for (const table of FINANCIAL_TABLES) {
         for (const policy of policiesFor(table)) {
           const roles = Array.isArray(policy.roles) ? policy.roles : [policy.roles];
-          assert.ok(roles.includes("authenticated"), `${policy.policyname} should target authenticated`);
+          assert.ok(
+            roles.includes("authenticated"),
+            `${policy.policyname} should target authenticated`,
+          );
           assert.ok(!roles.includes("anon"), `${policy.policyname} must not target anon`);
           assert.ok(!roles.includes("public"), `${policy.policyname} must not target public`);
           const expression = `${policy.qual ?? ""} ${policy.with_check ?? ""}`;
-          assert.match(expression, /owner_user_id/i, `${policy.policyname} must check merchant ownership`);
+          assert.match(
+            expression,
+            /owner_user_id/i,
+            `${policy.policyname} must check merchant ownership`,
+          );
           assert.match(expression, /auth\.uid\(\)/, `${policy.policyname} must bind to auth.uid()`);
         }
       }
 
       // anon has no table privileges at all on financial tables.
-      const anonPrivileges = await db.query<{ table_name: string; role_name: string; privilege: string }>(
+      const anonPrivileges = await db.query<{
+        table_name: string;
+        role_name: string;
+        privilege: string;
+      }>(
         `select t.table_name, r.role_name, p.privilege
          from (values
            ('payment_requests'),
@@ -511,9 +595,17 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
 
   it("profiles: creates idempotently, blocks self-promotion, and isolates users A and B", async () => {
     await withDatabase(async (db) => {
-      await expectReject(asAnon(db, (tx) => tx.query("select * from public.profiles")), /permission denied/i);
       await expectReject(
-        asAnon(db, (tx) => tx.query("insert into public.profiles (id, display_name) values ($1, $2)", [USER_A, "Anon"])),
+        asAnon(db, (tx) => tx.query("select * from public.profiles")),
+        /permission denied/i,
+      );
+      await expectReject(
+        asAnon(db, (tx) =>
+          tx.query("insert into public.profiles (id, display_name) values ($1, $2)", [
+            USER_A,
+            "Anon",
+          ]),
+        ),
         /permission denied/i,
       );
 
@@ -610,7 +702,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // as an idempotent conflict via upsert on id.
       await expectReject(
         asUser(db, USER_A, (tx) =>
-          tx.query("insert into public.profiles (id, display_name) values ($1, $2)", [USER_A, "Duplicate"]),
+          tx.query("insert into public.profiles (id, display_name) values ($1, $2)", [
+            USER_A,
+            "Duplicate",
+          ]),
         ),
         /duplicate key|unique constraint/i,
       );
@@ -618,19 +713,23 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // Cannot self-promote via insert or update.
       await expectReject(
         asUser(db, USER_C, (tx) =>
-          tx.query("insert into public.profiles (id, display_name, role) values ($1, $2, 'merchant')", [
-            USER_C,
-            "Carol",
-          ]),
+          tx.query(
+            "insert into public.profiles (id, display_name, role) values ($1, $2, 'merchant')",
+            [USER_C, "Carol"],
+          ),
         ),
         /permission denied/i,
       );
       await expectReject(
-        asUser(db, USER_A, (tx) => tx.query("update public.profiles set role = 'merchant' where id = $1", [USER_A])),
+        asUser(db, USER_A, (tx) =>
+          tx.query("update public.profiles set role = 'merchant' where id = $1", [USER_A]),
+        ),
         /permission denied/i,
       );
       await expectReject(
-        asUser(db, USER_A, (tx) => tx.query("update public.profiles set role = 'admin' where id = $1", [USER_A])),
+        asUser(db, USER_A, (tx) =>
+          tx.query("update public.profiles set role = 'admin' where id = $1", [USER_A]),
+        ),
         /permission denied/i,
       );
 
@@ -666,7 +765,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // Cannot create a profile row for another user.
       await expectReject(
         asUser(db, USER_A, (tx) =>
-          tx.query("insert into public.profiles (id, display_name) values ($1, $2)", [USER_B, "Fake Bob"]),
+          tx.query("insert into public.profiles (id, display_name) values ($1, $2)", [
+            USER_B,
+            "Fake Bob",
+          ]),
         ),
         /row-level security/i,
       );
@@ -692,12 +794,17 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
 
       // User A cannot update User B's profile; B's row is unchanged.
       const updateB = await asUser(db, USER_A, (tx) =>
-        tx.query("update public.profiles set display_name = 'Hacked' where id = $1 returning id", [USER_B]),
+        tx.query("update public.profiles set display_name = 'Hacked' where id = $1 returning id", [
+          USER_B,
+        ]),
       );
       assert.equal(updateB.rows.length, 0);
 
       const bProfile = await asUser(db, USER_B, (tx) =>
-        tx.query<{ display_name: string }>("select display_name from public.profiles where id = $1", [USER_B]),
+        tx.query<{ display_name: string }>(
+          "select display_name from public.profiles where id = $1",
+          [USER_B],
+        ),
       );
       assert.equal(bProfile.rows[0]?.display_name, "Bob");
     });
@@ -708,7 +815,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       await seedProfile(db, USER_A, "Alice");
       await seedProfile(db, USER_B, "Bob");
 
-      await expectReject(asAnon(db, (tx) => tx.query("select * from public.merchants")), /permission denied/i);
+      await expectReject(
+        asAnon(db, (tx) => tx.query("select * from public.merchants")),
+        /permission denied/i,
+      );
       await expectReject(
         asAnon(db, (tx) =>
           tx.query("insert into public.merchants (owner_user_id, display_name) values ($1, $2)", [
@@ -720,7 +830,12 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       );
 
       const insertedA = await asUser(db, USER_A, (tx) =>
-        tx.query<{ id: string; owner_user_id: string; display_name: string; business_type: string | null }>(
+        tx.query<{
+          id: string;
+          owner_user_id: string;
+          display_name: string;
+          business_type: string | null;
+        }>(
           `insert into public.merchants (owner_user_id, display_name, business_type)
            values ($1, $2, $3)
            returning id, owner_user_id, display_name, business_type`,
@@ -792,29 +907,42 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
 
       // User A cannot update User B's workspace.
       const updateOther = await asUser(db, USER_A, (tx) =>
-        tx.query("update public.merchants set display_name = 'Hacked' where id = $1 returning id", [merchantB]),
+        tx.query("update public.merchants set display_name = 'Hacked' where id = $1 returning id", [
+          merchantB,
+        ]),
       );
       assert.equal(updateOther.rows.length, 0);
       const merchantBAfter = await asUser(db, USER_B, (tx) =>
-        tx.query<{ display_name: string }>("select display_name from public.merchants where id = $1", [merchantB]),
+        tx.query<{ display_name: string }>(
+          "select display_name from public.merchants where id = $1",
+          [merchantB],
+        ),
       );
       assert.equal(merchantBAfter.rows[0]?.display_name, "Bob Shop");
 
       // User A cannot transfer ownership of their own workspace to User B.
       await expectReject(
         asUser(db, USER_A, (tx) =>
-          tx.query("update public.merchants set owner_user_id = $1 where id = $2", [USER_B, merchantA]),
+          tx.query("update public.merchants set owner_user_id = $1 where id = $2", [
+            USER_B,
+            merchantA,
+          ]),
         ),
         /permission denied|row-level security/i,
       );
       const ownerAfter = await asUser(db, USER_A, (tx) =>
-        tx.query<{ owner_user_id: string }>("select owner_user_id from public.merchants where id = $1", [merchantA]),
+        tx.query<{ owner_user_id: string }>(
+          "select owner_user_id from public.merchants where id = $1",
+          [merchantA],
+        ),
       );
       assert.equal(ownerAfter.rows[0]?.owner_user_id, USER_A);
 
       // Deleting workspaces is not permitted for client roles in Phase 1A.
       await expectReject(
-        asUser(db, USER_A, (tx) => tx.query("delete from public.merchants where id = $1", [merchantA])),
+        asUser(db, USER_A, (tx) =>
+          tx.query("delete from public.merchants where id = $1", [merchantA]),
+        ),
         /permission denied/i,
       );
     });
@@ -823,16 +951,24 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
   it("denies anon direct financial access and blocks client writes to immutable financial data", async () => {
     await withDatabase(async (db) => {
       for (const table of FINANCIAL_TABLES) {
-        await expectReject(asAnon(db, (tx) => tx.query(`select * from public.${table} limit 1`)), /permission denied/i);
         await expectReject(
-          asAnon(db, (tx) => tx.query(`insert into public.${table} (id) values (gen_random_uuid())`)),
+          asAnon(db, (tx) => tx.query(`select * from public.${table} limit 1`)),
+          /permission denied/i,
+        );
+        await expectReject(
+          asAnon(db, (tx) =>
+            tx.query(`insert into public.${table} (id) values (gen_random_uuid())`),
+          ),
           /permission denied/i,
         );
         await expectReject(
           asAnon(db, (tx) => tx.query(`update public.${table} set id = id where false`)),
           /permission denied/i,
         );
-        await expectReject(asAnon(db, (tx) => tx.query(`delete from public.${table} where false`)), /permission denied/i);
+        await expectReject(
+          asAnon(db, (tx) => tx.query(`delete from public.${table} where false`)),
+          /permission denied/i,
+        );
       }
 
       // anon cannot call the merchant-only review function.
@@ -864,7 +1000,9 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // function only.
       for (const table of ["payment_submissions", "transactions", "audit_events"] as const) {
         await expectReject(
-          asUser(db, USER_A, (tx) => tx.query(`insert into public.${table} (id) values (gen_random_uuid())`)),
+          asUser(db, USER_A, (tx) =>
+            tx.query(`insert into public.${table} (id) values (gen_random_uuid())`),
+          ),
           /permission denied/i,
         );
       }
@@ -879,15 +1017,18 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // anon cannot call the Milestone 3A authenticated RPCs.
       await expectReject(
         asAnon(db, (tx) =>
-          tx.query("select * from public.create_manual_transaction('income', 'Test', 100, 'ETB', null, null)"),
+          tx.query(
+            "select * from public.create_manual_transaction('income', 'Test', 100, 'ETB', null, null)",
+          ),
         ),
         /permission denied/i,
       );
       await expectReject(
         asAnon(db, (tx) =>
-          tx.query("select * from public.confirm_receipt_fields($1, 'Shop', '2026-01-01', 100, 'ETB')", [
-            "00000000-0000-4000-8000-000000000000",
-          ]),
+          tx.query(
+            "select * from public.confirm_receipt_fields($1, 'Shop', '2026-01-01', 100, 'ETB')",
+            ["00000000-0000-4000-8000-000000000000"],
+          ),
         ),
         /permission denied/i,
       );
@@ -902,7 +1043,9 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
       const merchantB = await seedMerchant(db, USER_B, "Bob Shop");
 
-      const requestA = await createPaymentRequest(db, USER_A, merchantA, { description: "Alice request" });
+      const requestA = await createPaymentRequest(db, USER_A, merchantA, {
+        description: "Alice request",
+      });
       assert.equal(requestA.status, "created");
       assert.match(requestA.public_code, /^[0-9a-f]{32}$/);
       const requestB = await createPaymentRequest(db, USER_B, merchantB, {
@@ -1018,7 +1161,9 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         assert.equal(row.entity_id, subA.submission_id);
       }
       const auditRowsB = await asUser(db, USER_B, (tx) =>
-        tx.query<{ merchant_id: string; entity_id: string }>("select merchant_id, entity_id from public.audit_events"),
+        tx.query<{ merchant_id: string; entity_id: string }>(
+          "select merchant_id, entity_id from public.audit_events",
+        ),
       );
       assert.ok(auditRowsB.rows.length >= 2);
       for (const row of auditRowsB.rows) {
@@ -1032,12 +1177,16 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         ["payment_submissions", subB.submission_id],
         ["transactions", confirmB.transaction_id],
       ] as const) {
-        const res = await asUser(db, USER_A, (tx) => tx.query(`select id from public.${table} where id = $1`, [otherId]));
+        const res = await asUser(db, USER_A, (tx) =>
+          tx.query(`select id from public.${table} where id = $1`, [otherId]),
+        );
         assert.equal(res.rows.length, 0, `A must not read B's ${table} row`);
       }
 
       // A signed-in customer can submit and read only their own submission.
-      const requestC = await createPaymentRequest(db, USER_A, merchantA, { description: "Carol order" });
+      const requestC = await createPaymentRequest(db, USER_A, merchantA, {
+        description: "Carol order",
+      });
       const subC = await submitAs(db, USER_C, {
         publicCode: requestC.public_code,
         provider: "telebirr",
@@ -1090,7 +1239,9 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       };
 
       const lookup = await asAnon(db, (tx) =>
-        tx.query<PublicLookupRow>("select * from public.get_public_payment_request($1)", [request.public_code]),
+        tx.query<PublicLookupRow>("select * from public.get_public_payment_request($1)", [
+          request.public_code,
+        ]),
       );
       assert.equal(lookup.rows.length, 1);
       const info = lookup.rows[0];
@@ -1125,7 +1276,9 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         expiresAt: "2000-01-01T00:00:00Z",
       });
       const expiredLookup = await asAnon(db, (tx) =>
-        tx.query<{ status: string }>("select * from public.get_public_payment_request($1)", [expired.public_code]),
+        tx.query<{ status: string }>("select * from public.get_public_payment_request($1)", [
+          expired.public_code,
+        ]),
       );
       assert.equal(expiredLookup.rows[0]?.status, "expired");
 
@@ -1139,7 +1292,9 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         evidence: "evidence/private/receipt.png",
       });
       const lookupAfter = await asAnon(db, (tx) =>
-        tx.query<PublicLookupRow>("select * from public.get_public_payment_request($1)", [request.public_code]),
+        tx.query<PublicLookupRow>("select * from public.get_public_payment_request($1)", [
+          request.public_code,
+        ]),
       );
       assert.equal(lookupAfter.rows.length, 1);
       const infoAfter = lookupAfter.rows[0];
@@ -1278,9 +1433,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         [requestB.id],
       );
       assert.equal(requestBState.rows[0]?.status, "created");
-      const requestBSubs = await db.query("select id from public.payment_submissions where payment_request_id = $1", [
-        requestB.id,
-      ]);
+      const requestBSubs = await db.query(
+        "select id from public.payment_submissions where payment_request_id = $1",
+        [requestB.id],
+      );
       assert.equal(requestBSubs.rows.length, 0);
 
       // A request already pending review rejects another submission.
@@ -1311,7 +1467,9 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         /not found/i,
       );
 
-      const expired = await createPaymentRequest(db, USER_A, merchantA, { expiresAt: "2000-01-01T00:00:00Z" });
+      const expired = await createPaymentRequest(db, USER_A, merchantA, {
+        expiresAt: "2000-01-01T00:00:00Z",
+      });
       await expectReject(
         submitAs(db, null, {
           publicCode: expired.public_code,
@@ -1463,7 +1621,13 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       });
 
       // Reject with a reason: no income transaction is created.
-      const rejected = await reviewAs(db, USER_A, sub1.submission_id, "rejected", "  Payment not received  ");
+      const rejected = await reviewAs(
+        db,
+        USER_A,
+        sub1.submission_id,
+        "rejected",
+        "  Payment not received  ",
+      );
       assert.equal(rejected.submission_id, sub1.submission_id);
       assert.equal(rejected.status, "rejected");
       assert.equal(rejected.request_status, "rejected");
@@ -1474,9 +1638,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         review_reason: string | null;
         reviewed_by: string | null;
         reviewed_at: Date | null;
-      }>("select status, review_reason, reviewed_by, reviewed_at from public.payment_submissions where id = $1", [
-        sub1.submission_id,
-      ]);
+      }>(
+        "select status, review_reason, reviewed_by, reviewed_at from public.payment_submissions where id = $1",
+        [sub1.submission_id],
+      );
       assert.equal(rejectedRow.rows[0]?.status, "rejected");
       assert.equal(rejectedRow.rows[0]?.review_reason, "Payment not received");
       assert.equal(rejectedRow.rows[0]?.reviewed_by, USER_A);
@@ -1549,9 +1714,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         review_reason: string | null;
         reviewed_by: string | null;
         reviewed_at: Date | null;
-      }>("select status, review_reason, reviewed_by, reviewed_at from public.payment_submissions where id = $1", [
-        sub2.submission_id,
-      ]);
+      }>(
+        "select status, review_reason, reviewed_by, reviewed_at from public.payment_submissions where id = $1",
+        [sub2.submission_id],
+      );
       assert.equal(confirmedSub.rows[0]?.status, "manually_confirmed");
       assert.equal(confirmedSub.rows[0]?.review_reason, "Manually confirmed by merchant.");
       assert.equal(confirmedSub.rows[0]?.reviewed_by, USER_A);
@@ -1627,7 +1793,9 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         reviewAs(db, USER_A, sub2.submission_id, "manually_confirmed"),
         /invalid state transition/i,
       );
-      const txCount = await db.query<{ count: string }>("select count(*)::text as count from public.transactions");
+      const txCount = await db.query<{ count: string }>(
+        "select count(*)::text as count from public.transactions",
+      );
       assert.equal(txCount.rows[0]?.count, "1");
       const confirmAuditCount = await db.query<{ count: string }>(
         "select count(*)::text as count from public.audit_events where entity_id = $1",
@@ -1780,7 +1948,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       assert.notEqual(second.submission_id, first.submission_id);
       assert.equal(second.status, "pending_review");
 
-      const secondStored = await db.query<{ payment_request_id: string; idempotency_key: string | null }>(
+      const secondStored = await db.query<{
+        payment_request_id: string;
+        idempotency_key: string | null;
+      }>(
         "select payment_request_id, idempotency_key from public.payment_submissions where id = $1",
         [second.submission_id],
       );
@@ -1928,7 +2099,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       const listA = await asUser(db, USER_A, (tx) =>
         tx.query<{ id: string }>("select id from public.receipts"),
       );
-      assert.deepEqual(listA.rows.map((r) => r.id), [receiptAId]);
+      assert.deepEqual(
+        listA.rows.map((r) => r.id),
+        [receiptAId],
+      );
 
       const crossRead = await asUser(db, USER_A, (tx) =>
         tx.query("select id from public.receipts where id = $1", [receiptBId]),
@@ -1948,7 +2122,9 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         /permission denied/i,
       );
       await expectReject(
-        asUser(db, USER_A, (tx) => tx.query("delete from public.receipts where id = $1", [receiptAId])),
+        asUser(db, USER_A, (tx) =>
+          tx.query("delete from public.receipts where id = $1", [receiptAId]),
+        ),
         /permission denied/i,
       );
     });
@@ -1965,7 +2141,9 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // User without a merchant workspace is rejected.
       await expectReject(
         asUser(db, USER_C, (tx) =>
-          tx.query("select * from public.create_manual_transaction('income', 'No shop', 1000, 'ETB', null, null)"),
+          tx.query(
+            "select * from public.create_manual_transaction('income', 'No shop', 1000, 'ETB', null, null)",
+          ),
         ),
         /not authorized/i,
       );
@@ -1973,25 +2151,33 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // Input validation.
       await expectReject(
         asUser(db, USER_A, (tx) =>
-          tx.query("select * from public.create_manual_transaction('transfer', 'Bad', 1000, 'ETB', null, null)"),
+          tx.query(
+            "select * from public.create_manual_transaction('transfer', 'Bad', 1000, 'ETB', null, null)",
+          ),
         ),
         /transaction type must be income or expense/i,
       );
       await expectReject(
         asUser(db, USER_A, (tx) =>
-          tx.query("select * from public.create_manual_transaction('income', '   ', 1000, 'ETB', null, null)"),
+          tx.query(
+            "select * from public.create_manual_transaction('income', '   ', 1000, 'ETB', null, null)",
+          ),
         ),
         /description is required/i,
       );
       await expectReject(
         asUser(db, USER_A, (tx) =>
-          tx.query("select * from public.create_manual_transaction('expense', 'Zero', 0, 'ETB', null, null)"),
+          tx.query(
+            "select * from public.create_manual_transaction('expense', 'Zero', 0, 'ETB', null, null)",
+          ),
         ),
         /greater than zero/i,
       );
       await expectReject(
         asUser(db, USER_A, (tx) =>
-          tx.query("select * from public.create_manual_transaction('expense', 'Bad curr', 500, 'ET', null, null)"),
+          tx.query(
+            "select * from public.create_manual_transaction('expense', 'Bad curr', 500, 'ET', null, null)",
+          ),
         ),
         /3-letter uppercase/i,
       );
@@ -2054,7 +2240,9 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       try {
         await expectReject(
           asUser(db, USER_A, (tx) =>
-            tx.query("select * from public.create_manual_transaction('income', 'Rollback me', 9000, 'ETB', null, null)"),
+            tx.query(
+              "select * from public.create_manual_transaction('income', 'Rollback me', 9000, 'ETB', null, null)",
+            ),
           ),
           /simulated audit failure/i,
         );
@@ -2063,7 +2251,9 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
           "drop trigger if exists test_fail_tx_audit on public.audit_events; drop function if exists public.test_fail_tx_audit();",
         );
       }
-      const txCount = await db.query<{ count: string }>("select count(*)::text as count from public.transactions");
+      const txCount = await db.query<{ count: string }>(
+        "select count(*)::text as count from public.transactions",
+      );
       assert.equal(txCount.rows[0]?.count, "1");
     });
   });
@@ -2088,9 +2278,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // Merchant B cannot update Merchant A's receipt.
       await expectReject(
         asUser(db, USER_B, (tx) =>
-          tx.query("select * from public.confirm_receipt_fields($1, 'Hacked', '2026-05-01', 1000, 'ETB')", [
-            receiptId,
-          ]),
+          tx.query(
+            "select * from public.confirm_receipt_fields($1, 'Hacked', '2026-05-01', 1000, 'ETB')",
+            [receiptId],
+          ),
         ),
         /not authorized/i,
       );
@@ -2098,9 +2289,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // Missing receipt -> not found.
       await expectReject(
         asUser(db, USER_A, (tx) =>
-          tx.query("select * from public.confirm_receipt_fields($1, 'Shop', '2026-05-01', 1000, 'ETB')", [
-            "00000000-0000-4000-8000-000000000000",
-          ]),
+          tx.query(
+            "select * from public.confirm_receipt_fields($1, 'Shop', '2026-05-01', 1000, 'ETB')",
+            ["00000000-0000-4000-8000-000000000000"],
+          ),
         ),
         /receipt not found/i,
       );
@@ -2108,17 +2300,19 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // Validation errors.
       await expectReject(
         asUser(db, USER_A, (tx) =>
-          tx.query("select * from public.confirm_receipt_fields($1, 'Shop', '2026-05-01', 0, 'ETB')", [
-            receiptId,
-          ]),
+          tx.query(
+            "select * from public.confirm_receipt_fields($1, 'Shop', '2026-05-01', 0, 'ETB')",
+            [receiptId],
+          ),
         ),
         /greater than zero/i,
       );
       await expectReject(
         asUser(db, USER_A, (tx) =>
-          tx.query("select * from public.confirm_receipt_fields($1, 'Shop', '2026-05-01', 1500, null)", [
-            receiptId,
-          ]),
+          tx.query(
+            "select * from public.confirm_receipt_fields($1, 'Shop', '2026-05-01', 1500, null)",
+            [receiptId],
+          ),
         ),
         /currency is required/i,
       );
@@ -2182,9 +2376,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // anon cannot call the extraction RPC.
       await expectReject(
         asAnon(db, (tx) =>
-          tx.query("select * from public.record_receipt_extraction_result($1, 'needs_review', 'Shop', '2026-05-01', 1000, 'ETB')", [
-            receiptId,
-          ]),
+          tx.query(
+            "select * from public.record_receipt_extraction_result($1, 'needs_review', 'Shop', '2026-05-01', 1000, 'ETB')",
+            [receiptId],
+          ),
         ),
         /permission denied/i,
       );
@@ -2192,9 +2387,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // Merchant B cannot record extraction on Merchant A's receipt.
       await expectReject(
         asUser(db, USER_B, (tx) =>
-          tx.query("select * from public.record_receipt_extraction_result($1, 'needs_review', 'Evil', '2026-05-01', 1000, 'ETB')", [
-            receiptId,
-          ]),
+          tx.query(
+            "select * from public.record_receipt_extraction_result($1, 'needs_review', 'Evil', '2026-05-01', 1000, 'ETB')",
+            [receiptId],
+          ),
         ),
         /not authorized/i,
       );
@@ -2202,9 +2398,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       // AI extraction can never set status to 'confirmed'.
       await expectReject(
         asUser(db, USER_A, (tx) =>
-          tx.query("select * from public.record_receipt_extraction_result($1, 'confirmed', 'Shop', '2026-05-01', 1000, 'ETB')", [
-            receiptId,
-          ]),
+          tx.query(
+            "select * from public.record_receipt_extraction_result($1, 'confirmed', 'Shop', '2026-05-01', 1000, 'ETB')",
+            [receiptId],
+          ),
         ),
         /needs_review or failed/i,
       );
@@ -2266,9 +2463,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       try {
         await expectReject(
           asUser(db, USER_A, (tx) =>
-            tx.query("select * from public.record_receipt_extraction_result($1, 'needs_review', 'Rollback Mart', '2026-05-15', 9900, 'ETB')", [
-              receiptId,
-            ]),
+            tx.query(
+              "select * from public.record_receipt_extraction_result($1, 'needs_review', 'Rollback Mart', '2026-05-15', 9900, 'ETB')",
+              [receiptId],
+            ),
           ),
           /simulated extraction audit failure/i,
         );
@@ -2288,15 +2486,17 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
 
       // After human confirmation, extraction RPC must refuse to overwrite it.
       await asUser(db, USER_A, (tx) =>
-        tx.query("select * from public.confirm_receipt_fields($1, 'Final Mart', '2026-05-14', 24500, 'ETB')", [
-          receiptId,
-        ]),
+        tx.query(
+          "select * from public.confirm_receipt_fields($1, 'Final Mart', '2026-05-14', 24500, 'ETB')",
+          [receiptId],
+        ),
       );
       await expectReject(
         asUser(db, USER_A, (tx) =>
-          tx.query("select * from public.record_receipt_extraction_result($1, 'needs_review', 'Overwrite', '2026-05-15', 100, 'ETB')", [
-            receiptId,
-          ]),
+          tx.query(
+            "select * from public.record_receipt_extraction_result($1, 'needs_review', 'Overwrite', '2026-05-15', 100, 'ETB')",
+            [receiptId],
+          ),
         ),
         /already been confirmed/i,
       );
@@ -2402,7 +2602,12 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       assert.ok(vRow.transaction_id);
       assert.equal(vRow.idempotent_replay, false);
 
-      const txRow = await db.query<{ source: string; transaction_type: string; amount_minor: string | number; currency: string }>(
+      const txRow = await db.query<{
+        source: string;
+        transaction_type: string;
+        amount_minor: string | number;
+        currency: string;
+      }>(
         "select source, transaction_type, amount_minor, btrim(currency::text) as currency from public.transactions where id = $1",
         [vRow.transaction_id],
       );

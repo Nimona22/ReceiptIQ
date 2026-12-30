@@ -130,8 +130,7 @@ export type SubmitPaymentInput = z.input<typeof SubmitPaymentInputSchema>;
 export type ReviewSubmissionInput = z.input<typeof ReviewSubmissionInputSchema>;
 
 export type DomainResult<T> =
-  | { ok: true; store: DemoStore; value: T }
-  | { ok: false; message: string };
+  { ok: true; store: DemoStore; value: T } | { ok: false; message: string };
 
 const TERMINAL_REQUEST_STATUSES: ReadonlySet<RequestStatus> = new Set([
   "verified",
@@ -468,9 +467,8 @@ export function calculateRecordedIncomeMinor(store: DemoStore): number {
 }
 
 export function countOpenRequests(store: DemoStore, nowMs: number = Date.now()): number {
-  return store.requests.filter(
-    (request) => getEffectiveRequestStatus(request, nowMs) === "created",
-  ).length;
+  return store.requests.filter((request) => getEffectiveRequestStatus(request, nowMs) === "created")
+    .length;
 }
 
 export function countAwaitingReview(store: DemoStore): number {

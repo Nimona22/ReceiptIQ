@@ -16,7 +16,10 @@ const TX_ID = "55555555-5555-4555-8555-555555555555";
 const EVENT_ROW_ID = "66666666-6666-4666-8666-666666666666";
 
 function createFakeWebhookClient(
-  handler: (fnName: string, args: unknown) => {
+  handler: (
+    fnName: string,
+    args: unknown,
+  ) => {
     data: unknown;
     error: { code?: string; message?: string } | null;
   },
@@ -198,7 +201,10 @@ describe("sandbox provider webhook verification", () => {
     // Replay conflict 55000 -> 409
     const conflictClient = createFakeWebhookClient(() => ({
       data: null,
-      error: { code: "55000", message: "webhook event id was already processed with a different payload" },
+      error: {
+        code: "55000",
+        message: "webhook event id was already processed with a different payload",
+      },
     }));
     const conflict = await processProviderWebhook(conflictClient.client, {
       provider: "sandbox",

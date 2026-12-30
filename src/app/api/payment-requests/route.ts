@@ -29,9 +29,7 @@ export async function POST(request: NextRequest) {
     );
     return jsonServiceResult(result, 201);
   } catch {
-    return jsonError(
-      makeError(500, "INTERNAL_ERROR", "We couldn't create the payment request."),
-    );
+    return jsonError(makeError(500, "INTERNAL_ERROR", "We couldn't create the payment request."));
   }
 }
 
@@ -47,8 +45,6 @@ export async function GET(request: NextRequest) {
     );
     return jsonServiceResult(result, 200);
   } catch {
-    return jsonError(
-      makeError(500, "INTERNAL_ERROR", "We couldn't load payment requests."),
-    );
+    return jsonError(makeError(500, "INTERNAL_ERROR", "We couldn't load payment requests."));
   }
 }

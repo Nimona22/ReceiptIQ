@@ -69,9 +69,9 @@ function generateIdempotencyKey(): string {
   return `req-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
-function validateEvidenceFile(file: File):
-  | { ok: true; contentType: AllowedEvidenceContentType }
-  | { ok: false; message: string } {
+function validateEvidenceFile(
+  file: File,
+): { ok: true; contentType: AllowedEvidenceContentType } | { ok: false; message: string } {
   const normalizedType = file.type.trim().toLowerCase();
   if (!ALLOWED_MIME_SET.has(normalizedType)) {
     return {
@@ -232,10 +232,16 @@ export function LivePaymentView({ code }: { code: string }) {
             Loading payment request…
           </span>
           <span className="skeleton skeleton-state-icon skeleton-center" aria-hidden="true" />
-          <span className="skeleton skeleton-line skeleton-w-35 skeleton-center" aria-hidden="true" />
+          <span
+            className="skeleton skeleton-line skeleton-w-35 skeleton-center"
+            aria-hidden="true"
+          />
           <span className="skeleton skeleton-heading" aria-hidden="true" />
           <span className="skeleton skeleton-line skeleton-center" aria-hidden="true" />
-          <span className="skeleton skeleton-line skeleton-line-short skeleton-center" aria-hidden="true" />
+          <span
+            className="skeleton skeleton-line skeleton-line-short skeleton-center"
+            aria-hidden="true"
+          />
           <span className="skeleton skeleton-total" aria-hidden="true" />
         </div>
       </PayFrame>
@@ -288,8 +294,8 @@ export function LivePaymentView({ code }: { code: string }) {
           </div>
           <p className="pay-state-note">
             {request.merchantDisplayName} will compare this reference
-            {submittedWithEvidence ? " and attached evidence" : ""} with their payment records.
-            Keep your payment receipt until they confirm.
+            {submittedWithEvidence ? " and attached evidence" : ""} with their payment records. Keep
+            your payment receipt until they confirm.
           </p>
           <div className="pay-state-actions">
             <Link href="/" className="button button-secondary">
@@ -301,10 +307,7 @@ export function LivePaymentView({ code }: { code: string }) {
     );
   }
 
-  const effectiveStatus = getEffectiveStatus(
-    request.status as RequestStatus,
-    request.expiresAt,
-  );
+  const effectiveStatus = getEffectiveStatus(request.status as RequestStatus, request.expiresAt);
   const alreadyPending = effectiveStatus === "pending_review" || effectiveStatus === "submitted";
   const isClosed =
     effectiveStatus === "expired" ||
@@ -409,7 +412,10 @@ export function LivePaymentView({ code }: { code: string }) {
     clearFieldError("evidence");
   }
 
-  async function uploadEvidence(file: File, contentType: AllowedEvidenceContentType): Promise<string | null> {
+  async function uploadEvidence(
+    file: File,
+    contentType: AllowedEvidenceContentType,
+  ): Promise<string | null> {
     if (uploadedEvidenceRef.current?.file === file) {
       return uploadedEvidenceRef.current.objectPath;
     }
@@ -436,9 +442,7 @@ export function LivePaymentView({ code }: { code: string }) {
             ? `Too many upload attempts. Please wait ${retryAfter ?? "a moment"} seconds and try again.`
             : "We couldn't prepare your evidence upload. Remove the file to submit without an attachment, or try again.";
       const message =
-        urlResponse.status === 503
-          ? fallback
-          : getApiErrorMessage(urlPayload, fallback);
+        urlResponse.status === 503 ? fallback : getApiErrorMessage(urlPayload, fallback);
       setErrors((current) => ({ ...current, evidence: message }));
       focusSummary();
       return null;
@@ -738,7 +742,8 @@ export function LivePaymentView({ code }: { code: string }) {
                   />
                 </div>
                 <p className="sr-only" id="pay-amount-hint">
-                  Enter an amount up to {MAX_AMOUNT_BIRR.toLocaleString("en-US")} {request.currency}.
+                  Enter an amount up to {MAX_AMOUNT_BIRR.toLocaleString("en-US")} {request.currency}
+                  .
                 </p>
                 {errors.amount ? (
                   <p className="field-error" id="pay-amount-error">
@@ -786,8 +791,8 @@ export function LivePaymentView({ code }: { code: string }) {
                   </div>
                 ) : null}
                 <p className="field-hint" id="pay-evidence-hint">
-                  JPEG, PNG, WebP, or PDF up to 5 MB. Uploading a receipt or screenshot is not
-                  proof of bank settlement.
+                  JPEG, PNG, WebP, or PDF up to 5 MB. Uploading a receipt or screenshot is not proof
+                  of bank settlement.
                 </p>
                 {errors.evidence ? (
                   <p className="field-error" id="pay-evidence-error">
@@ -809,9 +814,7 @@ export function LivePaymentView({ code }: { code: string }) {
 
             <p className="pay-footnote">
               <LockIcon size={13} aria-hidden="true" />
-              <span>
-                Never share banking passwords, PINs, one-time codes or card details.
-              </span>
+              <span>Never share banking passwords, PINs, one-time codes or card details.</span>
             </p>
           </section>
         </div>

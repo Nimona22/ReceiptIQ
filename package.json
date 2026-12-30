@@ -6,9 +6,20 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit",
-    "test": "node -e \"require('fs').rmSync('.test-dist',{recursive:true,force:true})\" && tsc -p tsconfig.test.json && node --test \".test-dist/tests/**/*.test.js\""
+    "test": "npm run test:compile && node --conditions=react-server --enable-source-maps --test \".test-dist/tests/**/*.test.js\"",
+    "test:compile": "node -e \"require('fs').rmSync('.test-dist',{recursive:true,force:true})\" && tsc -p tsconfig.test.json",
+    "test:coverage": "npm run test:compile && c8 node --conditions=react-server --enable-source-maps --test \".test-dist/tests/**/*.test.js\" && node scripts/check-coverage.mjs",
+    "format": "prettier --write \"{src,tests,scripts,.github}/**/*.{ts,tsx,mjs,yml,json}\" \"*.{json,mjs}\"",
+    "format:check": "prettier --check \"{src,tests,scripts,.github}/**/*.{ts,tsx,mjs,yml,json}\" \"*.{json,mjs}\"",
+    "unused": "knip --no-progress --include files,dependencies,unlisted",
+    "duplication": "jscpd src",
+    "quality": "npm run format:check && npm run unused && npm run duplication && npm run test:tooling",
+    "security": "node scripts/check-security.mjs",
+    "test:tooling": "node --test \"scripts/*.test.mjs\"",
+    "audit:dependencies": "npm audit --audit-level=high",
+    "test:database:concurrency": "node scripts/test-concurrency.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.2",

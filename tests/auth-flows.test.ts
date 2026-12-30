@@ -86,7 +86,11 @@ describe("ReceiptIQ auth flows", () => {
 
     const result = await signUpWithPassword(
       client,
-      { email: "  NewUser@Example.com ", password: "correct horse", confirmPassword: "correct horse" },
+      {
+        email: "  NewUser@Example.com ",
+        password: "correct horse",
+        confirmPassword: "correct horse",
+      },
       { emailRedirectTo: "http://localhost:3000/auth/callback?next=%2Fworkspace" },
     );
 
@@ -98,7 +102,10 @@ describe("ReceiptIQ auth flows", () => {
       options: { emailRedirectTo: string };
     };
     assert.equal(args.email, "newuser@example.com");
-    assert.equal(args.options.emailRedirectTo, "http://localhost:3000/auth/callback?next=%2Fworkspace");
+    assert.equal(
+      args.options.emailRedirectTo,
+      "http://localhost:3000/auth/callback?next=%2Fworkspace",
+    );
   });
 
   it("sign-up succeeds immediately when email confirmation is disabled", async () => {
@@ -151,7 +158,11 @@ describe("ReceiptIQ auth flows", () => {
     const rateLimited = createFakeAuthClient({
       signUp: async () => ({
         data: { user: null, session: null },
-        error: { message: "email rate limit exceeded", code: "over_email_send_rate_limit", status: 429 },
+        error: {
+          message: "email rate limit exceeded",
+          code: "over_email_send_rate_limit",
+          status: 429,
+        },
       }),
     });
     const rateResult = await signUpWithPassword(
@@ -161,7 +172,10 @@ describe("ReceiptIQ auth flows", () => {
     );
     assert.equal(rateResult.status, "error");
     assert.match(rateResult.status === "error" ? rateResult.message : "", /too many attempts/i);
-    assert.doesNotMatch(rateResult.status === "error" ? rateResult.message : "", /rate limit exceeded/i);
+    assert.doesNotMatch(
+      rateResult.status === "error" ? rateResult.message : "",
+      /rate limit exceeded/i,
+    );
 
     const existing = createFakeAuthClient({
       signUp: async () => ({
@@ -175,8 +189,14 @@ describe("ReceiptIQ auth flows", () => {
       { emailRedirectTo: "http://localhost:3000/auth/callback" },
     );
     assert.equal(existingResult.status, "error");
-    assert.match(existingResult.status === "error" ? existingResult.message : "", /may already exist/i);
-    assert.doesNotMatch(existingResult.status === "error" ? existingResult.message : "", /User already registered/i);
+    assert.match(
+      existingResult.status === "error" ? existingResult.message : "",
+      /may already exist/i,
+    );
+    assert.doesNotMatch(
+      existingResult.status === "error" ? existingResult.message : "",
+      /User already registered/i,
+    );
   });
 
   it("sign-in succeeds, normalizes email, and rejects invalid credentials with a generic message", async () => {
@@ -200,7 +220,10 @@ describe("ReceiptIQ auth flows", () => {
         error: { message: "Invalid login credentials", code: "invalid_credentials", status: 400 },
       }),
     });
-    const bad = await signInWithPassword(failure.client, { email: "user@example.com", password: "wrong" });
+    const bad = await signInWithPassword(failure.client, {
+      email: "user@example.com",
+      password: "wrong",
+    });
     assert.deepEqual(bad, { status: "error", message: "Email or password is incorrect." });
 
     const unconfirmed = createFakeAuthClient({
@@ -214,10 +237,16 @@ describe("ReceiptIQ auth flows", () => {
       password: "correct horse",
     });
     assert.equal(unconfirmedResult.status, "error");
-    assert.match(unconfirmedResult.status === "error" ? unconfirmedResult.message : "", /confirm your email/i);
+    assert.match(
+      unconfirmedResult.status === "error" ? unconfirmedResult.message : "",
+      /confirm your email/i,
+    );
 
     const invalid = createFakeAuthClient();
-    const missing = await signInWithPassword(invalid.client, { email: "user@example.com", password: "" });
+    const missing = await signInWithPassword(invalid.client, {
+      email: "user@example.com",
+      password: "",
+    });
     assert.equal(missing.status, "error");
     assert.equal(invalid.calls.signIn.length, 0);
   });
@@ -305,7 +334,15 @@ describe("ReceiptIQ auth flows", () => {
       { type: "allow" },
     );
 
-    for (const pathname of ["/", "/requests", "/requests/new", "/review", "/pay/abc123", "/sign-in", "/sign-up"]) {
+    for (const pathname of [
+      "/",
+      "/requests",
+      "/requests/new",
+      "/review",
+      "/pay/abc123",
+      "/sign-in",
+      "/sign-up",
+    ]) {
       assert.deepEqual(
         decideRouteAccess({ pathname, search: "", hasAuthenticatedUser: false }),
         { type: "allow" },
@@ -348,7 +385,9 @@ describe("ReceiptIQ auth flows", () => {
       next: "/workspace",
     });
 
-    const errorPlan = planAuthCallback(new URLSearchParams("error=access_denied&next=//evil.example"));
+    const errorPlan = planAuthCallback(
+      new URLSearchParams("error=access_denied&next=//evil.example"),
+    );
     assert.deepEqual(errorPlan, { kind: "error", errorCode: "access_denied", next: "/workspace" });
 
     const invalidType = planAuthCallback(new URLSearchParams("token_hash=abc&type=not-real"));
@@ -411,7 +450,9 @@ describe("ReceiptIQ auth flows", () => {
     assert.equal(invalid.calls.resend.length, 0);
 
     const rateLimited = createFakeAuthClient({
-      resend: async () => ({ error: { message: "rate limit", status: 429, code: "over_email_send_rate_limit" } }),
+      resend: async () => ({
+        error: { message: "rate limit", status: 429, code: "over_email_send_rate_limit" },
+      }),
     });
     const limited = await resendConfirmationEmail(
       rateLimited.client,

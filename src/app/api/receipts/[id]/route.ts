@@ -37,9 +37,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
     );
     return jsonServiceResult(result, 200);
   } catch {
-    return jsonError(
-      makeError(500, "INTERNAL_ERROR", "We couldn't load this receipt."),
-    );
+    return jsonError(makeError(500, "INTERNAL_ERROR", "We couldn't load this receipt."));
   }
 }
 
@@ -60,8 +58,6 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     );
     return jsonServiceResult(result, 200);
   } catch {
-    return jsonError(
-      makeError(500, "INTERNAL_ERROR", "We couldn't update this receipt."),
-    );
+    return jsonError(makeError(500, "INTERNAL_ERROR", "We couldn't update this receipt."));
   }
 }

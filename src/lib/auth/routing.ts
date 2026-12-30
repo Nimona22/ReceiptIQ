@@ -25,9 +25,7 @@ export function isProtectedPath(pathname: string): boolean {
   return pathname === "/workspace" || pathname.startsWith("/workspace/");
 }
 
-export type RouteAccessDecision =
-  | { type: "allow" }
-  | { type: "redirect"; location: string };
+export type RouteAccessDecision = { type: "allow" } | { type: "redirect"; location: string };
 
 export function decideRouteAccess(input: {
   pathname: string;

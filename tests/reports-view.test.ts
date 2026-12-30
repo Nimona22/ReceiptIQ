@@ -41,9 +41,7 @@ function createFakeSummaryClient(
       const op: RecordedOp = { target: table, filters: [] };
       ops.push(op);
       const execute = async () =>
-        table === "merchants"
-          ? { data: merchantARow, error: null }
-          : { data: rows, error: null };
+        table === "merchants" ? { data: merchantARow, error: null } : { data: rows, error: null };
       const builder = {
         select() {
           return builder;
@@ -68,7 +66,8 @@ function createFakeSummaryClient(
         },
         maybeSingle: execute,
         then<TResult1 = unknown, TResult2 = never>(
-          onfulfilled?: ((value: { data: unknown; error: null }) => TResult1 | PromiseLike<TResult1>) | null,
+          onfulfilled?:
+            ((value: { data: unknown; error: null }) => TResult1 | PromiseLike<TResult1>) | null,
           onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
         ) {
           return execute().then(onfulfilled, onrejected);
@@ -128,14 +127,8 @@ describe("reports query helper and filter validation", () => {
     assert.equal(isValidIsoDateOnly("2026-02-31"), false);
     assert.equal(isValidIsoDateOnly("2026-13-01"), false);
 
-    assert.equal(
-      buildReportsSummaryQuery({ currency: "ET", fromDate: "", toDate: "" }).ok,
-      false,
-    );
-    assert.equal(
-      buildReportsSummaryQuery({ currency: "12A", fromDate: "", toDate: "" }).ok,
-      false,
-    );
+    assert.equal(buildReportsSummaryQuery({ currency: "ET", fromDate: "", toDate: "" }).ok, false);
+    assert.equal(buildReportsSummaryQuery({ currency: "12A", fromDate: "", toDate: "" }).ok, false);
     assert.equal(
       buildReportsSummaryQuery({ currency: "", fromDate: "2026-02-31", toDate: "" }).ok,
       false,
@@ -168,10 +161,20 @@ describe("reports summary API contract and minor-unit rendering", () => {
   it("forwards currency and date filters and separates manual vs provider vs receipt income", async () => {
     const { client, ops } = createFakeSummaryClient([
       { transaction_type: "income", source: "manual", amount_minor: 12550, currency: "ETB" },
-      { transaction_type: "income", source: "payment_provider", amount_minor: 8000, currency: "ETB" },
+      {
+        transaction_type: "income",
+        source: "payment_provider",
+        amount_minor: 8000,
+        currency: "ETB",
+      },
       { transaction_type: "income", source: "receipt", amount_minor: 2000, currency: "ETB" },
       { transaction_type: "expense", source: "manual", amount_minor: 30000, currency: "ETB" },
-      { transaction_type: "income", source: "payment_provider", amount_minor: 500, currency: "USD" },
+      {
+        transaction_type: "income",
+        source: "payment_provider",
+        amount_minor: 500,
+        currency: "USD",
+      },
     ]);
 
     const built = buildReportsSummaryQuery({

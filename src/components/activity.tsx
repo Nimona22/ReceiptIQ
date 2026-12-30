@@ -15,9 +15,11 @@ export function Activity({ store, hydrated }: { store: DemoStore; hydrated: bool
     ? store.transactions.map((entry) => ({
         ...entry,
         date: entry.occurredAt,
-        detail: { manual: "Manual entry", receipt: "Receipt", payment_provider: "Payment provider" }[
-          entry.source
-        ],
+        detail: {
+          manual: "Manual entry",
+          receipt: "Receipt",
+          payment_provider: "Payment provider",
+        }[entry.source],
         status: requests.get(entry.paymentRequestId)?.status,
       }))
     : [...store.requests]

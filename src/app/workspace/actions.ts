@@ -6,16 +6,15 @@ import type { FormState } from "@/lib/auth/form-state";
 import { readFormField } from "@/lib/auth/server-helpers";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import {
-  onboardMerchant,
-  saveProfile,
-  updateMerchant,
-} from "@/lib/workspace/service";
+import { onboardMerchant, saveProfile, updateMerchant } from "@/lib/workspace/service";
 
 const NOT_CONFIGURED = "Authentication is not configured yet.";
 const SESSION_EXPIRED = "Your session has expired. Please sign in again.";
 
-export async function saveProfileAction(_previousState: FormState, formData: FormData): Promise<FormState> {
+export async function saveProfileAction(
+  _previousState: FormState,
+  formData: FormData,
+): Promise<FormState> {
   if (!isSupabaseConfigured()) {
     return { status: "error", message: NOT_CONFIGURED };
   }
@@ -38,7 +37,10 @@ export async function saveProfileAction(_previousState: FormState, formData: For
   return { status: "success", message: "Profile saved." };
 }
 
-export async function onboardMerchantAction(_previousState: FormState, formData: FormData): Promise<FormState> {
+export async function onboardMerchantAction(
+  _previousState: FormState,
+  formData: FormData,
+): Promise<FormState> {
   if (!isSupabaseConfigured()) {
     return { status: "error", message: NOT_CONFIGURED };
   }
@@ -70,7 +72,10 @@ export async function onboardMerchantAction(_previousState: FormState, formData:
   };
 }
 
-export async function updateMerchantAction(_previousState: FormState, formData: FormData): Promise<FormState> {
+export async function updateMerchantAction(
+  _previousState: FormState,
+  formData: FormData,
+): Promise<FormState> {
   if (!isSupabaseConfigured()) {
     return { status: "error", message: NOT_CONFIGURED };
   }

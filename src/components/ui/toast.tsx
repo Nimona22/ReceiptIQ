@@ -29,14 +29,22 @@ export function Toast({ message, tone = "success", onDismiss }: ToastProps) {
   return (
     <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
       {message ? (
-        <div className={tone === "error" ? "toast toast-error" : "toast"} key={`${tone}-${message}`}>
+        <div
+          className={tone === "error" ? "toast toast-error" : "toast"}
+          key={`${tone}-${message}`}
+        >
           {tone === "error" ? (
             <TriangleAlertIcon size={18} className="toast-icon" />
           ) : (
             <CheckCircleIcon size={18} className="toast-icon" />
           )}
           <p className="toast-message">{message}</p>
-          <button type="button" className="toast-close" onClick={dismiss} aria-label="Dismiss notification">
+          <button
+            type="button"
+            className="toast-close"
+            onClick={dismiss}
+            aria-label="Dismiss notification"
+          >
             <XIcon size={16} />
           </button>
         </div>

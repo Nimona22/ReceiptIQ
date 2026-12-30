@@ -105,11 +105,18 @@ function createFakeDbClient(handler: (op: RecordedOp) => QueryResult) {
   return { client, ops };
 }
 
-function createFakeStorage(options: {
-  failUpload?: boolean;
-  failView?: boolean;
-} = {}) {
-  const calls: Array<{ kind: "upload" | "view"; bucket: string; path: string; expiresIn?: number }> = [];
+function createFakeStorage(
+  options: {
+    failUpload?: boolean;
+    failView?: boolean;
+  } = {},
+) {
+  const calls: Array<{
+    kind: "upload" | "view";
+    bucket: string;
+    path: string;
+    expiresIn?: number;
+  }> = [];
   const storageClient = {
     storage: {
       from(bucket: string) {
@@ -389,7 +396,10 @@ describe("receipts validation and service", () => {
     );
     assert.equal(failed.ok, false);
     if (!failed.ok) assert.equal(failed.error.status, 500);
-    assert.equal(failDb.ops.some((op) => op.target === "receipts"), false);
+    assert.equal(
+      failDb.ops.some((op) => op.target === "receipts"),
+      false,
+    );
   });
 
   it("lists receipts scoped by merchant_id and returns optional 60s signed view URL on detail", async () => {
@@ -423,7 +433,10 @@ describe("receipts validation and service", () => {
     assert.equal(detailWithUrl.ok, true);
     if (detailWithUrl.ok) {
       assert.ok(detailWithUrl.data.signedViewUrl);
-      assert.equal(detailWithUrl.data.signedViewUrlExpiresInSeconds, SIGNED_RECEIPT_VIEW_EXPIRES_SECONDS);
+      assert.equal(
+        detailWithUrl.data.signedViewUrlExpiresInSeconds,
+        SIGNED_RECEIPT_VIEW_EXPIRES_SECONDS,
+      );
     }
     assert.equal(calls[0]?.expiresIn, SIGNED_RECEIPT_VIEW_EXPIRES_SECONDS);
 
@@ -475,16 +488,24 @@ describe("receipts validation and service", () => {
     assert.equal(rpc?.target, "confirm_receipt_fields");
 
     assert.equal(mapWorkflowRpcError({ code: "P0002" }, "receipt").message, "Receipt not found.");
-    assert.equal(mapWorkflowRpcError({ code: "P0002" }, "transaction").message, "Transaction not found.");
     assert.equal(
-      mapWorkflowRpcError({ code: "22023", message: "currency is required when total amount is provided" }, "receipt")
-        .status,
+      mapWorkflowRpcError({ code: "P0002" }, "transaction").message,
+      "Transaction not found.",
+    );
+    assert.equal(
+      mapWorkflowRpcError(
+        { code: "22023", message: "currency is required when total amount is provided" },
+        "receipt",
+      ).status,
       400,
     );
   });
 });
 
-function createFakeDownloadStorage(blob: Blob | null, error: { message?: string } | null = null): ReceiptDownloadStorageClient {
+function createFakeDownloadStorage(
+  blob: Blob | null,
+  error: { message?: string } | null = null,
+): ReceiptDownloadStorageClient {
   return {
     storage: {
       from() {
@@ -596,7 +617,8 @@ describe("AI receipt extraction adapter and service", () => {
             choices: [
               {
                 message: {
-                  content: '```json\n{"merchantLabel":"Bookshop","receiptDate":"2026-05-14","totalMinor":4500,"currency":"ETB","notes":null}\n```',
+                  content:
+                    '```json\n{"merchantLabel":"Bookshop","receiptDate":"2026-05-14","totalMinor":4500,"currency":"ETB","notes":null}\n```',
                 },
               },
             ],
@@ -628,10 +650,10 @@ describe("AI receipt extraction adapter and service", () => {
       contentType: "image/png",
       config,
       fetchImpl: async () =>
-        new Response(
-          JSON.stringify({ choices: [{ message: { content: "not json at all" } }] }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
+        new Response(JSON.stringify({ choices: [{ message: { content: "not json at all" } }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
     });
     assert.equal(invalidJsonResult.ok, false);
     if (!invalidJsonResult.ok) assert.equal(invalidJsonResult.reason, "invalid_output");
@@ -643,9 +665,7 @@ describe("AI receipt extraction adapter and service", () => {
       fetchImpl: async () =>
         new Response(
           JSON.stringify({
-            choices: [
-              { message: { content: '{"totalMinor":12.5,"currency":"ETB"}' } },
-            ],
+            choices: [{ message: { content: '{"totalMinor":12.5,"currency":"ETB"}' } }],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
@@ -659,7 +679,9 @@ describe("AI receipt extraction adapter and service", () => {
       config,
       fetchImpl: async () =>
         new Response(
-          JSON.stringify({ choices: [{ message: { content: "x".repeat(MAX_AI_OUTPUT_CHARS + 10) } }] }),
+          JSON.stringify({
+            choices: [{ message: { content: "x".repeat(MAX_AI_OUTPUT_CHARS + 10) } }],
+          }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
     });
@@ -689,7 +711,10 @@ describe("AI receipt extraction adapter and service", () => {
     );
     assert.equal(unconfiguredRes.ok, false);
     if (!unconfiguredRes.ok) assert.equal(unconfiguredRes.error.status, 503);
-    assert.equal(unconfiguredDb.ops.some((op) => op.kind === "rpc"), false);
+    assert.equal(
+      unconfiguredDb.ops.some((op) => op.kind === "rpc"),
+      false,
+    );
 
     // 422 for PDF receipts
     const pdfDb = createFakeDbClient((op) => {
@@ -748,7 +773,8 @@ describe("AI receipt extraction adapter and service", () => {
               choices: [
                 {
                   message: {
-                    content: '{"merchantLabel":"Bean Supplier","receiptDate":"2026-05-10","totalMinor":50000,"currency":"ETB","notes":"Looks clear"}',
+                    content:
+                      '{"merchantLabel":"Bean Supplier","receiptDate":"2026-05-10","totalMinor":50000,"currency":"ETB","notes":"Looks clear"}',
                   },
                 },
               ],
@@ -770,7 +796,8 @@ describe("AI receipt extraction adapter and service", () => {
     // Failed extraction records 'failed' status via RPC
     const failDb = createFakeDbClient((op) => {
       if (op.target === "merchants") return { data: merchantARow, error: null };
-      if (op.kind === "rpc") return { data: [{ ...receiptRow, extraction_status: "failed" }], error: null };
+      if (op.kind === "rpc")
+        return { data: [{ ...receiptRow, extraction_status: "failed" }], error: null };
       return { data: receiptRow, error: null };
     });
     const failRes = await extractReceiptSuggestionForMerchant(
@@ -781,10 +808,10 @@ describe("AI receipt extraction adapter and service", () => {
       {
         aiConfig,
         fetchImpl: async () =>
-          new Response(
-            JSON.stringify({ choices: [{ message: { content: "garbage" } }] }),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
+          new Response(JSON.stringify({ choices: [{ message: { content: "garbage" } }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
       },
     );
     assert.equal(failRes.ok, false);

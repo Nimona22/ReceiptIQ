@@ -38,7 +38,10 @@ export function Engraving() {
       stroke="currentColor"
     >
       {Array.from({ length: 43 }, (_, i) => (
-        <path key={i} d={`M${8 + i * 4} 246 C 180 ${230 - i * 6}, 154 ${32 + i * 5}, 370 ${8 + i * 3.6}`} />
+        <path
+          key={i}
+          d={`M${8 + i * 4} 246 C 180 ${230 - i * 6}, 154 ${32 + i * 5}, 370 ${8 + i * 3.6}`}
+        />
       ))}
     </svg>
   );

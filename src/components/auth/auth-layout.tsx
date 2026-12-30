@@ -42,7 +42,8 @@ export function AuthLayout({
           {children}
         </div>
         <p className="auth-footnote">
-          Signing in does not sync browser demo records. ReceiptIQ never needs your banking credentials.
+          Signing in does not sync browser demo records. ReceiptIQ never needs your banking
+          credentials.
         </p>
       </section>
     </main>

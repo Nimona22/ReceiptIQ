@@ -31,8 +31,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const result = await getPublicPaymentRequest(clientResult.supabase, publicCode);
     return jsonServiceResult(result, 200, rateLimit.headers);
   } catch {
-    return jsonError(
-      makeError(500, "INTERNAL_ERROR", "We couldn't load this payment request."),
-    );
+    return jsonError(makeError(500, "INTERNAL_ERROR", "We couldn't load this payment request."));
   }
 }

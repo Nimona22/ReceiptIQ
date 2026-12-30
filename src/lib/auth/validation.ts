@@ -61,7 +61,10 @@ export const profileInputSchema = z
       .string({ error: "Enter a display name." })
       .trim()
       .min(1, "Enter a display name.")
-      .max(PROFILE_NAME_MAX_LENGTH, `Display name must be ${PROFILE_NAME_MAX_LENGTH} characters or fewer.`),
+      .max(
+        PROFILE_NAME_MAX_LENGTH,
+        `Display name must be ${PROFILE_NAME_MAX_LENGTH} characters or fewer.`,
+      ),
   })
   .strict();
 
@@ -77,13 +80,22 @@ export const merchantInputSchema = z
     displayName: z
       .string({ error: "Enter a workspace name." })
       .trim()
-      .min(MERCHANT_NAME_MIN_LENGTH, `Workspace name must be at least ${MERCHANT_NAME_MIN_LENGTH} characters.`)
-      .max(MERCHANT_NAME_MAX_LENGTH, `Workspace name must be ${MERCHANT_NAME_MAX_LENGTH} characters or fewer.`),
+      .min(
+        MERCHANT_NAME_MIN_LENGTH,
+        `Workspace name must be at least ${MERCHANT_NAME_MIN_LENGTH} characters.`,
+      )
+      .max(
+        MERCHANT_NAME_MAX_LENGTH,
+        `Workspace name must be ${MERCHANT_NAME_MAX_LENGTH} characters or fewer.`,
+      ),
     businessType: z.preprocess(
       optionalBusinessType,
       z
         .string()
-        .max(BUSINESS_TYPE_MAX_LENGTH, `Business type must be ${BUSINESS_TYPE_MAX_LENGTH} characters or fewer.`)
+        .max(
+          BUSINESS_TYPE_MAX_LENGTH,
+          `Business type must be ${BUSINESS_TYPE_MAX_LENGTH} characters or fewer.`,
+        )
         .nullable(),
     ),
   })

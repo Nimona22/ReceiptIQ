@@ -32,7 +32,9 @@ export function ProfileForm({
           aria-describedby="display-help"
           autoComplete="name"
         />
-        <p id="display-help" className="field-hint">Shown on your account. You can change it at any time.</p>
+        <p id="display-help" className="field-hint">
+          Shown on your account. You can change it at any time.
+        </p>
       </div>
 
       {state.status === "error" && state.message ? (

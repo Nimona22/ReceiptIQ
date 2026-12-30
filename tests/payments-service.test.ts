@@ -217,13 +217,19 @@ describe("payments validation schemas", () => {
       false,
     );
     assert.equal(
-      createPaymentRequestSchema.safeParse({ description: "Tea", amountMinor: 5000, currency: "ET" })
-        .success,
+      createPaymentRequestSchema.safeParse({
+        description: "Tea",
+        amountMinor: 5000,
+        currency: "ET",
+      }).success,
       false,
     );
     assert.equal(
-      createPaymentRequestSchema.safeParse({ description: "Tea", amountMinor: 5000, currency: "123" })
-        .success,
+      createPaymentRequestSchema.safeParse({
+        description: "Tea",
+        amountMinor: 5000,
+        currency: "123",
+      }).success,
       false,
     );
     assert.equal(
@@ -383,10 +389,20 @@ describe("deterministic minor-unit summary arithmetic", () => {
     const rows: SummaryTransactionInput[] = [
       { transaction_type: "income", source: "manual", amount_minor: 10010, currency: "ETB" },
       { transaction_type: "income", source: "manual", amount_minor: 20020, currency: "ETB  " },
-      { transaction_type: "income", source: "payment_provider", amount_minor: 5000, currency: "ETB" },
+      {
+        transaction_type: "income",
+        source: "payment_provider",
+        amount_minor: 5000,
+        currency: "ETB",
+      },
       { transaction_type: "income", source: "receipt", amount_minor: 1000, currency: "ETB" },
       { transaction_type: "expense", source: "receipt", amount_minor: 3030, currency: "ETB" },
-      { transaction_type: "income", source: "payment_provider", amount_minor: 250, currency: "USD" },
+      {
+        transaction_type: "income",
+        source: "payment_provider",
+        amount_minor: 250,
+        currency: "USD",
+      },
     ];
 
     const result = calculateTransactionsSummary(rows);
@@ -582,7 +598,10 @@ describe("merchant ownership guard and payment services", () => {
     const result = await getPaymentRequestDetailForMerchant(client, IDENTITY_A, REQUEST_ID);
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.error.status, 404);
-    assert.equal(ops.some((op) => op.target === "payment_submissions"), false);
+    assert.equal(
+      ops.some((op) => op.target === "payment_submissions"),
+      false,
+    );
 
     const detailOp = ops.find((op) => op.target === "payment_requests");
     assert.deepEqual(detailOp?.filters, [
@@ -844,7 +863,10 @@ describe("public lookup, submission RPC, and error mapping", () => {
     assert.equal(mapWorkflowRpcError({ code: "23505" }, "submission").status, 409);
     assert.equal(
       mapWorkflowRpcError(
-        { code: "55000", message: "invalid state transition: submission has already been reviewed" },
+        {
+          code: "55000",
+          message: "invalid state transition: submission has already been reviewed",
+        },
         "review",
       ).status,
       409,
@@ -867,7 +889,10 @@ describe("public lookup, submission RPC, and error mapping", () => {
 
     assert.equal(mapDatabaseQueryError({ code: "42501" }, "fallback").status, 403);
     assert.equal(mapDatabaseQueryError({ code: "22P02" }, "fallback").status, 400);
-    assert.equal(mapDatabaseQueryError({ code: "XX999", message: "stack trace" }, "Safe fallback").message, "Safe fallback");
+    assert.equal(
+      mapDatabaseQueryError({ code: "XX999", message: "stack trace" }, "Safe fallback").message,
+      "Safe fallback",
+    );
   });
 });
 
@@ -934,16 +959,24 @@ type StorageCall =
   | { kind: "upload"; bucket: string; path: string; options?: { upsert: boolean } }
   | { kind: "view"; bucket: string; path: string; expiresIn: number };
 
-function createFakeStorageClient(handlers: {
-  onUpload?: (path: string, options?: { upsert: boolean }) => {
-    data: { signedUrl: string; token: string; path: string } | null;
-    error: { message?: string } | null;
-  };
-  onView?: (path: string, expiresIn: number) => {
-    data: { signedUrl: string } | null;
-    error: { message?: string } | null;
-  };
-} = {}) {
+function createFakeStorageClient(
+  handlers: {
+    onUpload?: (
+      path: string,
+      options?: { upsert: boolean },
+    ) => {
+      data: { signedUrl: string; token: string; path: string } | null;
+      error: { message?: string } | null;
+    };
+    onView?: (
+      path: string,
+      expiresIn: number,
+    ) => {
+      data: { signedUrl: string } | null;
+      error: { message?: string } | null;
+    };
+  } = {},
+) {
   const calls: StorageCall[] = [];
   const client: EvidenceStorageClient = {
     storage: {
@@ -997,7 +1030,8 @@ describe("evidence storage signed URLs and idempotency", () => {
 
     for (const badType of ["image/svg+xml", "text/html", "application/octet-stream", "image/gif"]) {
       assert.equal(
-        createEvidenceUploadUrlSchema.safeParse({ contentType: badType, fileSizeBytes: 1024 }).success,
+        createEvidenceUploadUrlSchema.safeParse({ contentType: badType, fileSizeBytes: 1024 })
+          .success,
         false,
         `${badType} must be rejected`,
       );
@@ -1011,15 +1045,18 @@ describe("evidence storage signed URLs and idempotency", () => {
       false,
     );
     assert.equal(
-      createEvidenceUploadUrlSchema.safeParse({ contentType: "image/png", fileSizeBytes: 0 }).success,
+      createEvidenceUploadUrlSchema.safeParse({ contentType: "image/png", fileSizeBytes: 0 })
+        .success,
       false,
     );
     assert.equal(
-      createEvidenceUploadUrlSchema.safeParse({ contentType: "image/png", fileSizeBytes: -10 }).success,
+      createEvidenceUploadUrlSchema.safeParse({ contentType: "image/png", fileSizeBytes: -10 })
+        .success,
       false,
     );
     assert.equal(
-      createEvidenceUploadUrlSchema.safeParse({ contentType: "image/png", fileSizeBytes: 10.5 }).success,
+      createEvidenceUploadUrlSchema.safeParse({ contentType: "image/png", fileSizeBytes: 10.5 })
+        .success,
       false,
     );
     assert.equal(

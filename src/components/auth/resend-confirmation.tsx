@@ -37,12 +37,20 @@ export function ResendConfirmation({ email, next }: { email: string; next: strin
 
   return (
     <div className="resend-confirmation">
-      <button className="button button-secondary" type="button" onClick={handleResend} disabled={pending}>
+      <button
+        className="button button-secondary"
+        type="button"
+        onClick={handleResend}
+        disabled={pending}
+      >
         <MailIcon size={16} />
         {pending ? "Sending…" : "Resend confirmation email"}
       </button>
       {message ? (
-        <p className={isError ? "form-error resend-message" : "form-success resend-message"} role={isError ? "alert" : "status"}>
+        <p
+          className={isError ? "form-error resend-message" : "form-success resend-message"}
+          role={isError ? "alert" : "status"}
+        >
           {message}
         </p>
       ) : null}

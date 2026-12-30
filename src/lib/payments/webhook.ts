@@ -32,7 +32,10 @@ export const MAX_EVENT_ID_LENGTH = 160;
 const SUPPORTED_PROVIDER_SET = new Set<string>(SUPPORTED_WEBHOOK_PROVIDERS);
 
 function assertServerRuntime() {
-  if ("window" in globalThis && typeof (globalThis as { window?: unknown }).window !== "undefined") {
+  if (
+    "window" in globalThis &&
+    typeof (globalThis as { window?: unknown }).window !== "undefined"
+  ) {
     throw new Error("Webhook verification helpers can only be used on the server.");
   }
 }
@@ -157,11 +160,7 @@ export async function processProviderWebhook(
   }
 
   if (!params.secret) {
-    return fail(
-      503,
-      "SERVICE_UNAVAILABLE",
-      "Webhook verification secret is not configured.",
-    );
+    return fail(503, "SERVICE_UNAVAILABLE", "Webhook verification secret is not configured.");
   }
 
   if (!verifyWebhookSignature(params.rawBody, params.signatureHeader, params.secret)) {

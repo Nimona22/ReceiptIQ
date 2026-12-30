@@ -22,8 +22,6 @@ export async function GET(request: NextRequest) {
     );
     return jsonServiceResult(result, 200);
   } catch {
-    return jsonError(
-      makeError(500, "INTERNAL_ERROR", "We couldn't load payment submissions."),
-    );
+    return jsonError(makeError(500, "INTERNAL_ERROR", "We couldn't load payment submissions."));
   }
 }

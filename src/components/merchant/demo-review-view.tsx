@@ -71,7 +71,9 @@ export function DemoReviewView() {
       return [];
     }
     return request.submissions
-      .filter((submission) => submission.status === "pending_review" || submission.status === "submitted")
+      .filter(
+        (submission) => submission.status === "pending_review" || submission.status === "submitted",
+      )
       .map((submission) => ({ request, submission }));
   });
 
@@ -142,7 +144,9 @@ export function DemoReviewView() {
           `Manually confirmed ${formatETB(submission.amountMinor)} from ${submission.customerName}. This is a manual record, not bank verification.`,
         );
       } else {
-        setToast(`Rejected the submission from ${submission.customerName}. It was added to review history.`);
+        setToast(
+          `Rejected the submission from ${submission.customerName}. It was added to review history.`,
+        );
       }
       setPendingAction(null);
       window.setTimeout(() => listRef.current?.focus(), 80);
@@ -186,7 +190,12 @@ export function DemoReviewView() {
         </div>
       ) : null}
 
-      <section ref={listRef} className="review-pending" aria-labelledby="pending-heading" tabIndex={-1}>
+      <section
+        ref={listRef}
+        className="review-pending"
+        aria-labelledby="pending-heading"
+        tabIndex={-1}
+      >
         <h2 id="pending-heading" className="sr-only">
           Pending submissions
         </h2>
@@ -242,7 +251,9 @@ export function DemoReviewView() {
                         <dt>Transaction reference</dt>
                         <dd>
                           <span className="reference-row">
-                            <span className="reference-value">{submission.transactionReference}</span>
+                            <span className="reference-value">
+                              {submission.transactionReference}
+                            </span>
                             <button
                               type="button"
                               className="icon-button-sm"
@@ -300,7 +311,9 @@ export function DemoReviewView() {
                         maxLength={300}
                         autoComplete="off"
                         aria-invalid={message ? true : undefined}
-                        aria-describedby={message ? `${reasonHintId} ${reasonErrorId}` : reasonHintId}
+                        aria-describedby={
+                          message ? `${reasonHintId} ${reasonErrorId}` : reasonHintId
+                        }
                       />
                       <p className="field-hint" id={reasonHintId}>
                         The reason is saved when you reject a submission.
@@ -369,8 +382,8 @@ export function DemoReviewView() {
             <div>
               <h2 id="reviewed-heading">Reviewed submissions</h2>
               <p>
-                {reviewed.length} reviewed {reviewed.length === 1 ? "record" : "records"}. Manual confirmation
-                is distinct from provider verification.
+                {reviewed.length} reviewed {reviewed.length === 1 ? "record" : "records"}. Manual
+                confirmation is distinct from provider verification.
               </p>
             </div>
           </div>
@@ -394,7 +407,9 @@ export function DemoReviewView() {
                   <tr key={submission.id}>
                     <td className="cell-primary" data-label="Request">
                       <strong>{request.description}</strong>
-                      <small>Reviewed {formatDate(submission.reviewedAt ?? submission.createdAt)}</small>
+                      <small>
+                        Reviewed {formatDate(submission.reviewedAt ?? submission.createdAt)}
+                      </small>
                     </td>
                     <td data-label="Customer">
                       <span className="cell-stack">
@@ -443,8 +458,10 @@ export function DemoReviewView() {
               <br />
               {pendingAction.submission.customerName} · {pendingAction.submission.provider}
               <br />
-              <span className="reference-value">{pendingAction.submission.transactionReference}</span> ·{" "}
-              {formatETB(pendingAction.submission.amountMinor)}
+              <span className="reference-value">
+                {pendingAction.submission.transactionReference}
+              </span>{" "}
+              · {formatETB(pendingAction.submission.amountMinor)}
             </p>
             {dialogIsReject ? (
               <p className="dialog-detail">
@@ -454,8 +471,8 @@ export function DemoReviewView() {
               <p className="dialog-warning">
                 <TriangleAlertIcon size={16} aria-hidden="true" />
                 <span>
-                  This records your manual review as <strong>Manually confirmed</strong>. It does not mark the
-                  payment as bank-verified.
+                  This records your manual review as <strong>Manually confirmed</strong>. It does
+                  not mark the payment as bank-verified.
                 </span>
               </p>
             )}

@@ -69,7 +69,10 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
       const value = supabaseResponse.headers.get(header);
       if (value) redirectResponse.headers.set(header, value);
     });
-    redirectResponse.headers.set("Cache-Control", "private, no-cache, no-store, must-revalidate, max-age=0");
+    redirectResponse.headers.set(
+      "Cache-Control",
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
     return redirectResponse;
   }
 

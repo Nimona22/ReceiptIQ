@@ -31,8 +31,6 @@ export async function POST(request: NextRequest, context: RouteContext) {
     );
     return jsonServiceResult(result, 200);
   } catch {
-    return jsonError(
-      makeError(500, "INTERNAL_ERROR", "We couldn't record your review decision."),
-    );
+    return jsonError(makeError(500, "INTERNAL_ERROR", "We couldn't record your review decision."));
   }
 }

@@ -28,12 +28,7 @@ import type { LiveMerchantContext } from "@/lib/payments/server-page";
 import type { PaginatedResult, PaymentRequestDTO } from "@/lib/payments/service";
 
 type StatusFilter =
-  | "all"
-  | "created"
-  | "pending_review"
-  | "manually_confirmed"
-  | "rejected"
-  | "expired";
+  "all" | "created" | "pending_review" | "manually_confirmed" | "rejected" | "expired";
 
 const filterOptions: ReadonlyArray<{ key: StatusFilter; label: string }> = [
   { key: "all", label: "All" },

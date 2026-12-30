@@ -82,7 +82,12 @@ function SidebarContent({
   return (
     <>
       {!hideBrand ? (
-        <Link href="/" className="sidebar-brand" onClick={onNavigate} aria-label="ReceiptIQ overview">
+        <Link
+          href="/"
+          className="sidebar-brand"
+          onClick={onNavigate}
+          aria-label="ReceiptIQ overview"
+        >
           <Brand tone="light" size={34} />
         </Link>
       ) : null}

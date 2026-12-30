@@ -46,7 +46,9 @@ export function DemoDashboardView() {
       return [];
     }
     return request.submissions
-      .filter((submission) => submission.status === "pending_review" || submission.status === "submitted")
+      .filter(
+        (submission) => submission.status === "pending_review" || submission.status === "submitted",
+      )
       .map((submission) => ({ request, submission }));
   });
   const income = calculateRecordedIncomeMinor(store);
@@ -64,7 +66,9 @@ export function DemoDashboardView() {
       active="dashboard"
       title="Overview"
       description={
-        hydrated ? new Intl.DateTimeFormat("en-US", { dateStyle: "full" }).format(new Date()) : "Campus Store"
+        hydrated
+          ? new Intl.DateTimeFormat("en-US", { dateStyle: "full" }).format(new Date())
+          : "Campus Store"
       }
       pendingCount={hydrated ? awaiting : undefined}
       action={
@@ -159,8 +163,8 @@ export function DemoDashboardView() {
         onCancel={() => setResetOpen(false)}
       >
         <p className="dialog-detail">
-          Requests, submissions and manually confirmed income saved in this browser will be removed. This
-          cannot be undone.
+          Requests, submissions and manually confirmed income saved in this browser will be removed.
+          This cannot be undone.
         </p>
       </ConfirmDialog>
 

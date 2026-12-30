@@ -24,9 +24,7 @@ export async function GET(request: NextRequest) {
     );
     return jsonServiceResult(result, 200);
   } catch {
-    return jsonError(
-      makeError(500, "INTERNAL_ERROR", "We couldn't load receipts."),
-    );
+    return jsonError(makeError(500, "INTERNAL_ERROR", "We couldn't load receipts."));
   }
 }
 
@@ -49,8 +47,6 @@ export async function POST(request: NextRequest) {
     );
     return jsonServiceResult(result, 201);
   } catch {
-    return jsonError(
-      makeError(500, "INTERNAL_ERROR", "We couldn't create this receipt."),
-    );
+    return jsonError(makeError(500, "INTERNAL_ERROR", "We couldn't create this receipt."));
   }
 }

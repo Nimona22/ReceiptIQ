@@ -102,7 +102,9 @@ export function LiveNewRequestView({ context }: { context: LiveMerchantContext }
     }
 
     const expiresAt =
-      expiry === "never" ? null : new Date(Date.now() + Number(expiry) * 60 * 60 * 1000).toISOString();
+      expiry === "never"
+        ? null
+        : new Date(Date.now() + Number(expiry) * 60 * 60 * 1000).toISOString();
 
     setSubmitting(true);
     try {

@@ -39,9 +39,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const signatureHeader = request.headers.get(WEBHOOK_SIGNATURE_HEADER);
 
     if (!verifyWebhookSignature(rawBody, signatureHeader, secret)) {
-      return jsonError(
-        makeError(401, "UNAUTHORIZED", "Invalid or missing webhook signature."),
-      );
+      return jsonError(makeError(401, "UNAUTHORIZED", "Invalid or missing webhook signature."));
     }
 
     const adminResult = createStorageAdminClient();
@@ -57,8 +55,6 @@ export async function POST(request: NextRequest, context: RouteContext) {
     });
     return jsonServiceResult(result, 200);
   } catch {
-    return jsonError(
-      makeError(500, "INTERNAL_ERROR", "We couldn't process this webhook event."),
-    );
+    return jsonError(makeError(500, "INTERNAL_ERROR", "We couldn't process this webhook event."));
   }
 }

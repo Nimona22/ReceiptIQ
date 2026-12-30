@@ -11,30 +11,16 @@ export type PaymentRequestStatus =
   | "cancelled";
 
 export type PaymentSubmissionStatus =
-  | "submitted"
-  | "pending_review"
-  | "verified"
-  | "manually_confirmed"
-  | "rejected";
+  "submitted" | "pending_review" | "verified" | "manually_confirmed" | "rejected";
 
 export type TransactionType = "income" | "expense";
 
 export type TransactionSource = "manual" | "receipt" | "payment_provider";
 
 export type ReceiptExtractionStatus =
-  | "not_started"
-  | "processing"
-  | "needs_review"
-  | "confirmed"
-  | "failed";
+  "not_started" | "processing" | "needs_review" | "confirmed" | "failed";
 
-export type Json =
-  | string
-  | number
-  | boolean
-  | null
-  | { [key: string]: Json | undefined }
-  | Json[];
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
   public: {

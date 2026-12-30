@@ -28,11 +28,7 @@ export function isValidIsoDateOnly(value: string): boolean {
     return false;
   }
   const dt = new Date(Date.UTC(year, month - 1, day));
-  return (
-    dt.getUTCFullYear() === year &&
-    dt.getUTCMonth() === month - 1 &&
-    dt.getUTCDate() === day
-  );
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
 }
 
 export function buildReportsSummaryQuery(filters: ReportFilterValues): BuiltReportQuery {

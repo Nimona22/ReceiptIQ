@@ -9,8 +9,7 @@ export type ProfileRecord = Database["public"]["Tables"]["profiles"]["Row"];
 export type MerchantRecord = Database["public"]["Tables"]["merchants"]["Row"];
 
 export type ServiceResult<T> =
-  | { ok: true; data: T; idempotent?: boolean }
-  | { ok: false; message: string };
+  { ok: true; data: T; idempotent?: boolean } | { ok: false; message: string };
 
 const PROFILE_COLUMNS = "id, display_name, role, created_at, updated_at";
 const MERCHANT_COLUMNS = "id, owner_user_id, display_name, business_type, created_at, updated_at";
@@ -99,7 +98,11 @@ export async function onboardMerchant(
     return { ok: true, data: existing.data, idempotent: true };
   }
 
-  const payload = buildMerchantInsertPayload(identity, parsed.data.displayName, parsed.data.businessType);
+  const payload = buildMerchantInsertPayload(
+    identity,
+    parsed.data.displayName,
+    parsed.data.businessType,
+  );
   const { data, error } = await client
     .from("merchants")
     .insert(payload)
@@ -170,11 +173,7 @@ export async function loadWorkspace(
   | { ok: false; message: string }
 > {
   const [profileResult, merchantResult] = await Promise.all([
-    client
-      .from("profiles")
-      .select(PROFILE_COLUMNS)
-      .eq("id", identity.userId)
-      .maybeSingle(),
+    client.from("profiles").select(PROFILE_COLUMNS).eq("id", identity.userId).maybeSingle(),
     client
       .from("merchants")
       .select(MERCHANT_COLUMNS)

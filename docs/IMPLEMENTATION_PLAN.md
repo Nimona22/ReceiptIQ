@@ -50,5 +50,17 @@
 - Idempotent webhook processing and audit trail
 - Sandbox tests before production enablement
 
+## CI Phase 1.5 — Quality, security and financial reliability
+
+- [x] Repair Node test compilation while retaining the server-only runtime guard
+- [x] Add core-library coverage reports, initial floors and changed-line coverage enforcement
+- [x] Enforce formatting, zero lint warnings, complexity and unused/duplicate-code checks
+- [x] Add private configuration, safe error and quality-gate regression tests
+- [x] Require full dependency audit, workflow policy and actionlint checks in validate
+- [x] Test migration upgrades with existing fictional records
+- [x] Add a disposable PostgreSQL test for simultaneous submissions and merchant reviews
+- [ ] Reach 95% payment branch coverage and reduce duplication to at most 5%
+- [ ] Phase 2: browser journeys, accessibility, visual regression and performance budgets
+
 ## Submission priority
 Demonstrate request creation, customer reference submission, merchant review, manual confirmation, and deterministic income totals. Clearly disclose that the browser demo uses localStorage and automatic bank verification is not connected.
