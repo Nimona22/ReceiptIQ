@@ -1,3 +1,4 @@
+import { LandingHeroPage } from "@/components/landing/landing-hero-page";
 import { MerchantAccessGate } from "@/components/merchant-access-gate";
 import { DemoDashboardView } from "@/components/merchant/demo-dashboard-view";
 import { LiveDashboardView } from "@/components/merchant/live-dashboard-view";
@@ -10,6 +11,10 @@ export default async function DashboardPage() {
 
   if (context.mode === "demo") {
     return <DemoDashboardView />;
+  }
+
+  if (context.mode === "unauthenticated") {
+    return <LandingHeroPage />;
   }
 
   if (context.mode !== "live") {
