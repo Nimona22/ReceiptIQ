@@ -39,6 +39,7 @@ See [docs/DEMO_MODE.md](docs/DEMO_MODE.md) for the demo workflow and limitations
 - No automatic payment verification is performed.
 - `POST /api/webhooks/sandbox` is a non-mutating simulation. It validates a sandbox signature and payload, returns `simulationOnly: true` and `recordsChanged: false`, and never verifies payments or creates financial/audit records. It needs only the server-side `PAYMENT_PROVIDER_WEBHOOK_SECRET`, not a Supabase service-role key. See the [API contract](docs/API_CONTRACT.md#sandbox-webhook-simulation) and [database privilege policy](docs/SECURITY.md#historical-provider-rpc-and-existing-records).
 - Additive migration `0009_lock_down_provider_verification.sql` disables application-role access to the historical provider-verification RPC and its event table, including access by `service_role`. A future genuine provider integration requires a separately reviewed, explicitly authorized privilege grant. Existing databases retain their previous grants until 0009 is applied through an approved deployment.
+- Follow-up migration `20270101123309_service_role_least_privilege.sql` removes service-role access to all eight application tables and seven workflow functions, and removes automatic grants on future `postgres`-created public objects, including global `PUBLIC` function execution. Storage permissions and intended `anon`/`authenticated` workflows remain intact. See the [service-role privilege policy](docs/SECURITY.md#service-role-application-privileges). Hosted grants change only through a separately authorized migration rollout.
 - Do not enter real customer or banking information.
 
 The demo is intended to validate the merchant workflow and support a university presentation, not to process real payments.
@@ -70,7 +71,7 @@ Requirements: Node.js 22 LTS and npm.
    - **Optional server-only env vars** (never prefix with `NEXT_PUBLIC_`):
      - `SUPABASE_SECRET_KEY` — enables signed upload/view URLs for private `payment-evidence` and `receipt-uploads` buckets.
      - `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` — enables optional, unconfirmed AI receipt field suggestions (`POST /api/receipts/[id]/extract`).
-4. Apply migrations in a disposable/local Supabase project, in order: `supabase/migrations/0001_initial_schema.sql` through `supabase/migrations/0009_lock_down_provider_verification.sql`. Do not apply directly to a production database without review, and do not edit committed migrations.
+4. Apply migrations in a disposable/local Supabase project, in filename order: `supabase/migrations/0001_initial_schema.sql` through `supabase/migrations/20270101123309_service_role_least_privilege.sql`. Do not apply directly to a production database without review, and do not edit committed migrations.
 5. Configure Supabase Auth URL settings:
    - **Site URL:** `http://localhost:3000` (or your deployed URL).
    - **Redirect URLs:** add `http://localhost:3000/auth/callback` (and the deployed equivalent, e.g. `https://your-app.example/auth/callback`).

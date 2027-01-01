@@ -37,6 +37,8 @@ create schema if not exists auth;
 create role anon nologin noinherit;
 create role authenticated nologin noinherit;
 create role service_role nologin noinherit bypassrls;
+create role authenticator nologin noinherit;
+grant anon, authenticated, service_role to authenticator;
 
 create table auth.users (
   id uuid primary key,
@@ -58,16 +60,42 @@ grant usage on schema public to anon, authenticated, service_role;
 grant usage on schema auth to anon, authenticated;
 grant execute on function auth.uid() to anon, authenticated;
 
--- Supabase's public schema default privileges grant table access to client
--- roles; migrations must revoke/limit them explicitly.
-alter default privileges in schema public grant all on tables to anon, authenticated;
-alter default privileges in schema public grant all on sequences to anon, authenticated;
-alter default privileges in schema public grant all on functions to anon, authenticated;
+-- Match the broad Supabase ACL baseline, including service_role's Dxtm
+-- (TRUNCATE/REFERENCES/TRIGGER/MAINTAIN), not just row-level privileges.
+-- Global PUBLIC function EXECUTE exists independently of per-schema grants.
+alter default privileges for role postgres grant execute on functions to public;
+alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role;
+
+-- Minimal Storage ACL surface, with its own owner and defaults. Application
+-- migrations must preserve it; this does not emulate the hosted Storage API.
+create role supabase_storage_admin nologin noinherit;
+create schema storage authorization supabase_storage_admin;
+grant usage on schema storage to anon, authenticated, service_role;
+set role supabase_storage_admin;
+alter default privileges in schema storage grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema storage grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema storage grant all on functions to anon, authenticated, service_role;
+create table storage.buckets (
+  id text primary key, name text not null, public boolean not null default false,
+  file_size_limit bigint, allowed_mime_types text[]
+);
+create table storage.objects (
+  id uuid primary key default gen_random_uuid(),
+  bucket_id text not null references storage.buckets(id), name text not null
+);
+alter table storage.buckets enable row level security;
+alter table storage.objects enable row level security;
+create sequence storage.test_object_sequence;
+create function storage.test_object_name(text) returns text language sql as 'select $1';
+reset role;
 `;
 
 async function createTestDatabase(
   beforeWorkflowUpgrade?: (db: PGlite) => Promise<void>,
   beforeProviderLockdown?: (db: PGlite) => Promise<void>,
+  beforeServiceRoleLockdown?: (db: PGlite) => Promise<void>,
 ): Promise<PGlite> {
   const db = new PGlite({ extensions: { pgcrypto } as never });
   await db.exec(SUPABASE_BASELINE_SQL);
@@ -81,6 +109,9 @@ async function createTestDatabase(
   for (const file of migrationFiles) {
     if (file.startsWith("0004_") && beforeWorkflowUpgrade) await beforeWorkflowUpgrade(db);
     if (file.startsWith("0009_") && beforeProviderLockdown) await beforeProviderLockdown(db);
+    if (file.endsWith("_service_role_least_privilege.sql") && beforeServiceRoleLockdown) {
+      await beforeServiceRoleLockdown(db);
+    }
     const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
     await db.exec(sql);
   }
@@ -284,7 +315,292 @@ type PolicyRow = {
   with_check: string | null;
 };
 
+const APPLICATION_TABLES = [
+  "profiles",
+  "merchants",
+  ...FINANCIAL_TABLES,
+  "provider_webhook_events",
+];
+const APPLICATION_FUNCTIONS = [
+  "public.get_public_payment_request(text)",
+  "public.submit_payment_reference(text,text,text,bigint,text,text,text)",
+  "public.review_payment_submission(uuid,text,text)",
+  "public.create_manual_transaction(text,text,bigint,text,text,timestamptz)",
+  "public.confirm_receipt_fields(uuid,text,date,bigint,text)",
+  "public.record_receipt_extraction_result(uuid,text,text,date,bigint,text)",
+  "public.verify_payment_submission_from_provider(text,text,uuid,bigint,text,text,text,text)",
+];
+const TABLE_PRIVILEGES = [
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "TRUNCATE",
+  "REFERENCES",
+  "TRIGGER",
+  "MAINTAIN",
+];
+
+async function serviceRolePrivileges(db: PGlite) {
+  const tables = await db.query<{ name: string; privilege: string; allowed: boolean }>(
+    `select name, privilege, has_table_privilege('service_role', format('public.%I', name), privilege) as allowed
+     from unnest($1::text[]) names(name) cross join unnest($2::text[]) privileges(privilege)
+     order by name, privilege`,
+    [APPLICATION_TABLES, TABLE_PRIVILEGES],
+  );
+  const functions = await db.query<{ signature: string; allowed: boolean }>(
+    `select signature, has_function_privilege('service_role', signature, 'EXECUTE') as allowed
+     from unnest($1::text[]) signatures(signature) order by signature`,
+    [APPLICATION_FUNCTIONS],
+  );
+  return { tables: tables.rows, functions: functions.rows };
+}
+
+async function preservedPrivilegeState(db: PGlite) {
+  const queries = {
+    roles:
+      "select rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolreplication, rolbypassrls from pg_roles order by rolname",
+    memberships: "select * from pg_auth_members order by roleid, member",
+    schemas: "select nspname, nspowner, nspacl from pg_namespace order by nspname",
+    functions:
+      "select p.oid, p.proowner, p.prosecdef, pg_get_functiondef(p.oid) as definition from pg_proc p where p.pronamespace in ('public'::regnamespace, 'storage'::regnamespace) and p.prokind = 'f' order by p.oid",
+    tableOwners:
+      "select oid, relowner, relrowsecurity from pg_class where relnamespace in ('public'::regnamespace, 'storage'::regnamespace) order by oid",
+    storageAcls:
+      "select relname, relacl from pg_class where relnamespace = 'storage'::regnamespace order by relname",
+    storageDefaults:
+      "select * from pg_default_acl where defaclnamespace = 'storage'::regnamespace order by oid",
+    storageFunctionAcls:
+      "select proname, proacl from pg_proc where pronamespace = 'storage'::regnamespace order by proname",
+    storageBuckets: "select * from storage.buckets order by id",
+    clientColumnPrivileges: `select r.rolname, c.relname, a.attname, privilege,
+      has_column_privilege(r.oid, c.oid, a.attnum, privilege) as allowed
+      from pg_roles r cross join pg_class c join pg_attribute a on a.attrelid = c.oid
+      cross join unnest(array['SELECT','INSERT','UPDATE','REFERENCES']) privileges(privilege)
+      where r.rolname in ('anon','authenticated') and c.relnamespace = 'public'::regnamespace
+        and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
+      order by r.rolname, c.relname, a.attnum, privilege`,
+    clientTablePrivileges: `select r.rolname, c.relname, privilege, has_table_privilege(r.oid, c.oid, privilege) as allowed
+      from pg_roles r cross join pg_class c
+      cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privileges(privilege)
+      where r.rolname in ('anon','authenticated') and c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+      order by r.rolname, c.relname, privilege`,
+    clientFunctionPrivileges: `select r.rolname, signature, has_function_privilege(r.oid, signature, 'EXECUTE') as allowed
+      from pg_roles r cross join unnest($1::text[]) signatures(signature)
+      where r.rolname in ('anon','authenticated') order by r.rolname, signature`,
+  };
+  const state: Record<string, unknown[]> = {};
+  for (const [name, sql] of Object.entries(queries)) {
+    state[name] = (
+      await db.query(sql, name === "clientFunctionPrivileges" ? [APPLICATION_FUNCTIONS] : [])
+    ).rows;
+  }
+  return state;
+}
+
 describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)", () => {
+  it("service_role migration removes all eight-table and seven-function privileges while preserving client and Storage ACLs", async () => {
+    let before: Awaited<ReturnType<typeof preservedPrivilegeState>> | undefined;
+    const db = await createTestDatabase(undefined, undefined, async (legacy) => {
+      const version = await legacy.query<{ version: number }>(
+        "select current_setting('server_version_num')::int as version",
+      );
+      assert.ok(version.rows[0]!.version >= 170000, "MAINTAIN requires PostgreSQL 17 or newer");
+      const privileges = await serviceRolePrivileges(legacy);
+      assert.equal(privileges.tables.length, 64);
+      for (const row of privileges.tables) {
+        assert.equal(
+          row.allowed,
+          row.name !== "provider_webhook_events",
+          row.name + " " + row.privilege,
+        );
+      }
+      assert.equal(privileges.functions.length, 7);
+      for (const row of privileges.functions) {
+        assert.equal(
+          row.allowed,
+          !row.signature.includes("verify_payment_submission_from_provider"),
+          row.signature,
+        );
+      }
+      before = await preservedPrivilegeState(legacy);
+    });
+    try {
+      assert.ok(before, "The CLI-generated service-role migration must run after 0009");
+      assert.deepEqual(await preservedPrivilegeState(db), before);
+      const after = await serviceRolePrivileges(db);
+      assert.equal(after.tables.length, 64);
+      for (const row of after.tables)
+        assert.equal(row.allowed, false, row.name + " " + row.privilege);
+      for (const row of after.functions) assert.equal(row.allowed, false, row.signature);
+
+      for (const table of APPLICATION_TABLES) {
+        await assert.rejects(
+          asServiceRole(db, (tx) => tx.query("select * from public." + table)),
+          { code: "42501" },
+        );
+      }
+      for (const sql of [
+        "select * from public.get_public_payment_request('abcdefghijklmnop')",
+        "select * from public.submit_payment_reference('abcdefghijklmnop','sandbox','SBX-001',100,'ETB',null,null)",
+        "select * from public.review_payment_submission('44444444-4444-4444-8444-444444444444','manually_confirmed',null)",
+        "select * from public.create_manual_transaction('income','Denied',100,'ETB',null,null)",
+        "select * from public.confirm_receipt_fields('44444444-4444-4444-8444-444444444444',null,null,null,null)",
+        "select * from public.record_receipt_extraction_result('44444444-4444-4444-8444-444444444444','needs_review',null,null,null,null)",
+        "select * from public.verify_payment_submission_from_provider('sandbox','evt-denied','44444444-4444-4444-8444-444444444444',100,'ETB','settled',null,null)",
+      ]) {
+        await assert.rejects(
+          asServiceRole(db, (tx) => tx.query(sql)),
+          { code: "42501" },
+          sql,
+        );
+      }
+
+      const maintain = await db.query<{ allowed: boolean }>(
+        "select has_table_privilege('service_role','public.profiles','MAINTAIN') as allowed",
+      );
+      assert.equal(maintain.rows[0]?.allowed, false);
+      const publicAcls = await db.query(
+        `select c.relname from pg_class c cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl
+         where c.relnamespace = 'public'::regnamespace and c.relname = any($1::text[]) and acl.grantee = 0
+         union all
+         select p.proname from pg_proc p cross join lateral aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) acl
+         where p.oid = any(select signature::regprocedure from unnest($2::text[]) signatures(signature)) and acl.grantee = 0`,
+        [APPLICATION_TABLES, APPLICATION_FUNCTIONS],
+      );
+      assert.deepEqual(publicAcls.rows, []);
+
+      await db.exec(fs.readFileSync("supabase/tests/private-storage.sql", "utf8"));
+      const stored = await asServiceRole(db, async (tx) => {
+        const inserted = await tx.query<{ id: string }>(
+          "insert into storage.objects(bucket_id,name) values ('payment-evidence','requests/fictional/receipt.png') returning id",
+        );
+        await tx.query(
+          "update storage.objects set name='requests/fictional/updated.png' where id=$1",
+          [inserted.rows[0]!.id],
+        );
+        const selected = await tx.query<{ name: string }>(
+          "select name from storage.objects where id=$1",
+          [inserted.rows[0]!.id],
+        );
+        await tx.query("delete from storage.objects where id=$1", [inserted.rows[0]!.id]);
+        const sequence = await tx.query<{ value: number }>(
+          "select nextval('storage.test_object_sequence')::int as value",
+        );
+        const fn = await tx.query<{ name: string }>(
+          "select storage.test_object_name('preserved') as name",
+        );
+        return { rows: selected.rows, sequence: sequence.rows[0]?.value, fn: fn.rows[0]?.name };
+      });
+      assert.deepEqual(stored, {
+        rows: [{ name: "requests/fictional/updated.png" }],
+        sequence: 1,
+        fn: "preserved",
+      });
+      for (const role of ["anon", "authenticated"] as const) {
+        const objects = await asRole(db, role, role === "authenticated" ? USER_A : null, (tx) =>
+          tx.query("select * from storage.objects"),
+        );
+        assert.deepEqual(objects.rows, []);
+        await assert.rejects(
+          asRole(db, role, role === "authenticated" ? USER_A : null, (tx) =>
+            tx.query(
+              "insert into storage.objects(bucket_id,name) values ('payment-evidence','denied.png')",
+            ),
+          ),
+          { code: "42501" },
+        );
+      }
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("service_role migration removes future postgres public defaults and global PUBLIC function EXECUTE", async () => {
+    let checkedBaseline = false;
+    const db = await createTestDatabase(undefined, undefined, async (legacy) => {
+      await legacy.exec(`
+        create schema acl_other;
+        grant usage on schema acl_other to anon, authenticated, service_role;
+        create role acl_public_probe nologin noinherit;
+        create table public.acl_before(id integer);
+        create sequence public.acl_before_seq;
+        create function public.acl_before_fn() returns integer language sql as 'select 1';
+        create function acl_other.acl_before_fn() returns integer language sql as 'select 1';
+      `);
+      const baseline = await legacy.query(
+        `select
+           has_table_privilege('service_role','public.acl_before','MAINTAIN') as maintain,
+           has_sequence_privilege('service_role','public.acl_before_seq','USAGE,SELECT,UPDATE') as sequence,
+           has_function_privilege('service_role','public.acl_before_fn()','EXECUTE') as schema_function,
+           has_function_privilege('acl_public_probe','acl_other.acl_before_fn()','EXECUTE') as global_public_function`,
+      );
+      assert.deepEqual(baseline.rows, [
+        { maintain: true, sequence: true, schema_function: true, global_public_function: true },
+      ]);
+      checkedBaseline = true;
+    });
+    try {
+      assert.equal(checkedBaseline, true);
+      await db.exec(`
+        create table public.acl_after(id integer);
+        create sequence public.acl_after_seq;
+        create function public.acl_after_fn() returns integer language sql as 'select 1';
+        create function acl_other.acl_after_fn() returns integer language sql as 'select 1';
+      `);
+      for (const role of ["service_role", "acl_public_probe"]) {
+        for (const privilege of TABLE_PRIVILEGES) {
+          const result = await db.query<{ allowed: boolean }>(
+            "select has_table_privilege($1::name,'public.acl_after',$2) as allowed",
+            [role, privilege],
+          );
+          assert.equal(result.rows[0]?.allowed, false, role + " " + privilege);
+        }
+        for (const privilege of ["SELECT", "USAGE", "UPDATE"]) {
+          const result = await db.query<{ allowed: boolean }>(
+            "select has_sequence_privilege($1::name,'public.acl_after_seq',$2) as allowed",
+            [role, privilege],
+          );
+          assert.equal(result.rows[0]?.allowed, false, role + " sequence " + privilege);
+        }
+        for (const fn of ["public.acl_after_fn()", "acl_other.acl_after_fn()"]) {
+          const result = await db.query<{ allowed: boolean }>(
+            "select has_function_privilege($1::name,$2,'EXECUTE') as allowed",
+            [role, fn],
+          );
+          assert.equal(result.rows[0]?.allowed, false, role + " " + fn);
+        }
+      }
+      for (const role of ["anon", "authenticated"]) {
+        const client = await db.query(
+          `select has_table_privilege($1::name,'public.acl_after','MAINTAIN') as maintain,
+            has_sequence_privilege($1::name,'public.acl_after_seq','USAGE') as sequence,
+            has_function_privilege($1::name,'public.acl_after_fn()','EXECUTE') as function`,
+          [role],
+        );
+        assert.deepEqual(client.rows, [{ maintain: true, sequence: true, function: true }]);
+      }
+      // Existing non-application objects keep their explicit grants; only defaults change.
+      const existing = await db.query(
+        "select has_table_privilege('service_role','public.acl_before','MAINTAIN') as maintain, has_function_privilege('acl_public_probe','acl_other.acl_before_fn()','EXECUTE') as global_public_function",
+      );
+      assert.deepEqual(existing.rows, [{ maintain: true, global_public_function: true }]);
+      await db.exec(`set role supabase_storage_admin;
+        create table storage.acl_after(id integer);
+        create sequence storage.acl_after_seq;
+        create function storage.acl_after_fn() returns integer language sql as 'select 1';
+        reset role;`);
+      const storage = await db.query(
+        `select has_table_privilege('service_role','storage.acl_after','MAINTAIN') as maintain,
+          has_sequence_privilege('service_role','storage.acl_after_seq','USAGE') as sequence,
+          has_function_privilege('service_role','storage.acl_after_fn()','EXECUTE') as function`,
+      );
+      assert.deepEqual(storage.rows, [{ maintain: true, sequence: true, function: true }]);
+    } finally {
+      await db.close();
+    }
+  });
+
   it("upgrades a populated Phase 1A schema without losing requests, ledger values or tenant isolation", async () => {
     const legacyOwner = "99999999-9999-4999-8999-999999999999";
     let merchantId = "";
