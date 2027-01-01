@@ -1075,8 +1075,7 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         can_update_role: false,
       });
 
-      // Exact PostgREST merge-upsert used by src/lib/workspace/service.ts:
-      // `resolution=merge-duplicates` sets every supplied column including `id`.
+      // PostgreSQL permits conflict updates when only granted columns are assigned.
       // Must succeed for both initial insert and subsequent conflict update.
       for (const displayName of ["Alice", "Alice Updated"]) {
         const upsert = await asUser(db, USER_A, (tx) =>

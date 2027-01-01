@@ -22,7 +22,7 @@ export function isForeignKeyViolation(error: { code?: string | null } | null | u
   return error?.code === "23503";
 }
 
-export function buildProfileUpsertPayload(
+export function buildProfileInsertPayload(
   identity: Pick<VerifiedIdentity, "userId">,
   displayName: string,
   now: string = new Date().toISOString(),
@@ -60,18 +60,34 @@ export async function saveProfile(
     return { ok: false, message: firstIssueMessage(parsed.error) };
   }
 
-  const payload = buildProfileUpsertPayload(identity, parsed.data.displayName, now);
-  const { data, error } = await client
-    .from("profiles")
-    .upsert(payload, { onConflict: "id" })
-    .select(PROFILE_COLUMNS)
-    .single();
+  const payload = buildProfileInsertPayload(identity, parsed.data.displayName, now);
+  const inserted = await client.from("profiles").insert(payload).select(PROFILE_COLUMNS).single();
 
-  if (error || !data) {
+  if (!inserted.error && inserted.data) {
+    return { ok: true, data: inserted.data };
+  }
+
+  if (!isUniqueViolation(inserted.error)) {
     return { ok: false, message: "We couldn't save your profile. Please try again." };
   }
 
-  return { ok: true, data };
+  // The profile already exists. Update only mutable columns: migration 0002
+  // deliberately does not grant UPDATE on id or role.
+  const updated = await client
+    .from("profiles")
+    .update({
+      display_name: parsed.data.displayName,
+      updated_at: now,
+    })
+    .eq("id", identity.userId)
+    .select(PROFILE_COLUMNS)
+    .maybeSingle();
+
+  if (updated.error || !updated.data) {
+    return { ok: false, message: "We couldn't save your profile. Please try again." };
+  }
+
+  return { ok: true, data: updated.data };
 }
 
 export async function onboardMerchant(
