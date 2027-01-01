@@ -52,7 +52,7 @@ describe("ReceiptIQ landing 3D Journey integration", () => {
     assert.equal(smootherstep(0.5), 0.5);
     assert.equal(smootherstep(1), 1);
     assert.equal(smootherstep(2), 1);
-    assert.equal(phaseProgress(0.5, 0.2, 0.8), 0.5);
+    assert.ok(Math.abs(phaseProgress(0.5, 0.2, 0.8) - 0.5) < 1e-12);
     assert.equal(clampValue(5, -1, 1), 1);
 
     let value = 0;
