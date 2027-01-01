@@ -130,7 +130,7 @@ const closedStateContent: Record<
   },
   verified: {
     heading: "This request is already closed",
-    copy: "This payment request has been verified by an authorized payment provider.",
+    copy: "A provider-verification status is recorded for this request. No live provider is connected; sandbox simulations do not confirm settlement.",
     tone: "info",
     icon: ShieldCheckIcon,
   },

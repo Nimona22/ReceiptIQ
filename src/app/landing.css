@@ -135,9 +135,10 @@
 }
 
 .proof-plane {
-  transform: rotateX(calc(12deg + var(--proof-tilt-x, 0deg)))
-    rotateY(calc(-15deg + var(--proof-tilt-y, 0deg))) rotateZ(-6deg);
-  transition: transform 240ms ease-out;
+  --proof-rest-x: 12deg;
+  --proof-rest-y: -15deg;
+  --proof-rest-z: -6deg;
+  transform: rotateX(var(--proof-rest-x)) rotateY(var(--proof-rest-y)) rotateZ(var(--proof-rest-z));
 }
 
 .proof-depth {
@@ -173,7 +174,7 @@
     0 24px 44px rgb(10 38 31 / 24%);
 }
 
-.proof-layer[data-active="true"]::before {
+.proof-layer::before {
   content: "";
   position: absolute;
   top: var(--pad);
@@ -181,6 +182,16 @@
   width: 3px;
   height: 28px;
   background: var(--coral);
+  opacity: 0;
+  transform: scaleY(0.6);
+  transition:
+    transform var(--motion),
+    opacity var(--motion);
+}
+
+.proof-layer[data-active="true"]::before {
+  opacity: 1;
+  transform: scaleY(1);
 }
 
 .proof-voucher,
@@ -357,10 +368,22 @@
   border-radius: 8px;
   font-size: var(--label);
   font-weight: 560;
+  transition:
+    background-color var(--motion),
+    color var(--motion),
+    border-color var(--motion),
+    box-shadow var(--motion),
+    transform var(--motion);
 }
 
-.proof-controls button:hover {
-  background: var(--sage);
+@media (hover: hover) and (pointer: fine) {
+  .proof-controls button:hover {
+    background: var(--sage);
+  }
+}
+
+.proof-controls button:active {
+  transform: scale(0.97);
 }
 
 .proof-controls button[aria-pressed="true"] {
@@ -562,8 +585,9 @@
 
 @container (max-width: 410px) {
   .proof-plane {
-    transform: rotateX(calc(8deg + var(--proof-tilt-x, 0deg)))
-      rotateY(calc(-7deg + var(--proof-tilt-y, 0deg))) rotateZ(-4deg);
+    --proof-rest-x: 8deg;
+    --proof-rest-y: -7deg;
+    --proof-rest-z: -4deg;
   }
   .proof-layer {
     width: 88%;
@@ -714,15 +738,21 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .proof-depth {
+    animation: none;
+  }
   .proof-plane {
-    transform: none;
+    transform: none !important;
   }
   .proof-layer {
     isolation: isolate;
-    transform: none;
+    transform: none !important;
   }
   .proof-layer[data-active="true"] {
     outline: 2px solid var(--forest-muted);
+  }
+  .proof-controls button:active {
+    transform: none;
   }
 }
 

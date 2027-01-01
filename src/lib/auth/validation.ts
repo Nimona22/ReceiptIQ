@@ -55,6 +55,21 @@ export const resendConfirmationSchema = z
   })
   .strict();
 
+export const otpTokenSchema = z
+  .string({ error: "Enter the 6-digit confirmation code." })
+  .trim()
+  .regex(/^\d{6}$/, "Enter the 6-digit confirmation code.");
+
+export const otpTypeSchema = z.enum(["signup", "email"]);
+
+export const verifyEmailOtpSchema = z
+  .object({
+    email: emailSchema,
+    token: otpTokenSchema,
+    type: otpTypeSchema.default("signup"),
+  })
+  .strict();
+
 export const profileInputSchema = z
   .object({
     displayName: z

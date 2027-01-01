@@ -26,6 +26,17 @@ const steps = [
   },
 ] as const;
 
+// Pointer tilt stays restrained, and easing toward it is frame-rate independent.
+const MAX_TILT_X_DEG = 8;
+const MAX_TILT_Y_DEG = 10;
+const TILT_SMOOTHING_MS = 70;
+const TILT_SETTLE_DEG = 0.015;
+const MAX_FRAME_DELTA_MS = 64;
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
 // A guilloché imprint on the ledger slip, using the same mark as the header.
 function LedgerImprint() {
   return (
@@ -44,58 +55,169 @@ function LedgerImprint() {
 export function ProofToLedgerStack() {
   const [activeStep, setActiveStep] = useState<(typeof steps)[number]>(steps[2]);
   const stageRef = useRef<HTMLDivElement>(null);
+  const planeRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const stage = stageRef.current;
-    if (!stage) return;
+    const plane = planeRef.current;
+    if (!stage || !plane) return;
 
-    const motion = window.matchMedia(
-      "(prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine)",
-    );
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+
     let frame: number | null = null;
-    let x = 0;
-    let y = 0;
+    let bounds: DOMRect | null = null;
+    let heroActive = true;
+    let targetX = 0;
+    let targetY = 0;
+    let tiltX = 0;
+    let tiltY = 0;
+    let lastFrameTime = 0;
+
+    const canTilt = () => !reducedMotion.matches && finePointer.matches;
+
+    const cancelFrame = () => {
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+        frame = null;
+      }
+    };
+
+    const applyTilt = () => {
+      if (tiltX === 0 && tiltY === 0) {
+        plane.style.removeProperty("transform");
+        return;
+      }
+      // Keep the responsive resting angles in CSS; only the pointer offset is inline.
+      plane.style.transform = `rotateX(calc(var(--proof-rest-x) + ${tiltX.toFixed(3)}deg)) rotateY(calc(var(--proof-rest-y) + ${tiltY.toFixed(3)}deg)) rotateZ(var(--proof-rest-z))`;
+    };
 
     const resetTilt = () => {
-      if (frame !== null) cancelAnimationFrame(frame);
+      cancelFrame();
+      targetX = 0;
+      targetY = 0;
+      tiltX = 0;
+      tiltY = 0;
+      plane.style.removeProperty("transform");
+      bounds = null;
+    };
+
+    const step = (now: number) => {
       frame = null;
-      stage.style.removeProperty("--proof-tilt-x");
-      stage.style.removeProperty("--proof-tilt-y");
+      if (!canTilt() || document.hidden || !heroActive) {
+        resetTilt();
+        return;
+      }
+
+      const elapsed = clamp(now - lastFrameTime, 0, MAX_FRAME_DELTA_MS);
+      lastFrameTime = now;
+      const blend = 1 - Math.exp(-elapsed / TILT_SMOOTHING_MS);
+      tiltX += (targetX - tiltX) * blend;
+      tiltY += (targetY - tiltY) * blend;
+
+      const settled =
+        Math.abs(targetX - tiltX) <= TILT_SETTLE_DEG &&
+        Math.abs(targetY - tiltY) <= TILT_SETTLE_DEG;
+      if (settled) {
+        tiltX = targetX;
+        tiltY = targetY;
+        applyTilt();
+        return;
+      }
+
+      applyTilt();
+      frame = requestAnimationFrame(step);
     };
 
-    const trackPointer = (event: PointerEvent) => {
-      if (!motion.matches || event.pointerType === "touch") return;
-      x = event.clientX;
-      y = event.clientY;
-      if (frame !== null) return;
-
-      frame = requestAnimationFrame(() => {
-        frame = null;
-        const bounds = stage.getBoundingClientRect();
-        const horizontal = (x - bounds.left) / bounds.width - 0.5;
-        const vertical = (y - bounds.top) / bounds.height - 0.5;
-        stage.style.setProperty("--proof-tilt-x", `${-vertical * 8}deg`);
-        stage.style.setProperty("--proof-tilt-y", `${horizontal * 10}deg`);
-      });
+    const retarget = (nextX: number, nextY: number) => {
+      targetX = nextX;
+      targetY = nextY;
+      if (frame !== null || (nextX === tiltX && nextY === tiltY)) return;
+      lastFrameTime = performance.now();
+      frame = requestAnimationFrame(step);
     };
 
-    motion.addEventListener("change", resetTilt);
-    stage.addEventListener("pointermove", trackPointer);
-    stage.addEventListener("pointerleave", resetTilt);
-    stage.addEventListener("pointercancel", resetTilt);
+    const readBounds = () => {
+      bounds ??= stage.getBoundingClientRect();
+      return bounds;
+    };
+
+    const handlePointerEnter = (event: PointerEvent) => {
+      if (event.pointerType === "touch" || !canTilt()) return;
+      bounds = stage.getBoundingClientRect();
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      if (!canTilt() || event.pointerType === "touch" || document.hidden || !heroActive) return;
+      const rect = readBounds();
+      if (rect.width === 0 || rect.height === 0) return;
+
+      const horizontal = clamp((event.clientX - rect.left) / rect.width - 0.5, -0.5, 0.5);
+      const vertical = clamp((event.clientY - rect.top) / rect.height - 0.5, -0.5, 0.5);
+      retarget(-vertical * MAX_TILT_X_DEG, horizontal * MAX_TILT_Y_DEG);
+    };
+
+    const handlePointerRelease = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      if (canTilt()) retarget(0, 0);
+      else resetTilt();
+    };
+
+    const handleMotionPreferenceChange = () => {
+      bounds = null;
+      if (!canTilt()) resetTilt();
+    };
+
+    const handleScroll = () => {
+      bounds = null;
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) resetTilt();
+    };
+
+    const resizeObserver = new ResizeObserver(() => {
+      bounds = null;
+    });
+    resizeObserver.observe(stage);
+
+    const intersectionObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target !== stage) continue;
+        heroActive = entry.isIntersecting;
+        if (!heroActive) resetTilt();
+      }
+    });
+    intersectionObserver.observe(stage);
+
+    reducedMotion.addEventListener("change", handleMotionPreferenceChange);
+    finePointer.addEventListener("change", handleMotionPreferenceChange);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    stage.addEventListener("pointerenter", handlePointerEnter);
+    stage.addEventListener("pointermove", handlePointerMove, { passive: true });
+    stage.addEventListener("pointerleave", handlePointerRelease);
+    stage.addEventListener("pointercancel", handlePointerRelease);
+
     return () => {
       resetTilt();
-      motion.removeEventListener("change", resetTilt);
-      stage.removeEventListener("pointermove", trackPointer);
-      stage.removeEventListener("pointerleave", resetTilt);
-      stage.removeEventListener("pointercancel", resetTilt);
+      resizeObserver.disconnect();
+      intersectionObserver.disconnect();
+      reducedMotion.removeEventListener("change", handleMotionPreferenceChange);
+      finePointer.removeEventListener("change", handleMotionPreferenceChange);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("scroll", handleScroll);
+      stage.removeEventListener("pointerenter", handlePointerEnter);
+      stage.removeEventListener("pointermove", handlePointerMove);
+      stage.removeEventListener("pointerleave", handlePointerRelease);
+      stage.removeEventListener("pointercancel", handlePointerRelease);
     };
   }, []);
 
   return (
     <figure className="proof-experience" aria-label="Example payment from request to ledger">
       <div className="proof-stage" ref={stageRef}>
-        <div className="proof-plane">
+        <div className="proof-plane" ref={planeRef}>
           <div className="proof-depth">
             <div
               id="proof-request"

@@ -1,8 +1,13 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { signInWithPassword, signOutAuth, signUpWithPassword } from "@/lib/auth/flows";
-import type { FormState } from "@/lib/auth/form-state";
+import {
+  signInWithPassword,
+  signOutAuth,
+  signUpWithPassword,
+  verifyEmailOtp,
+} from "@/lib/auth/flows";
+import type { FormState, OtpVerifyState } from "@/lib/auth/form-state";
 import { sanitizeNextPath } from "@/lib/auth/routing";
 import { readFormField, resolveAppUrl } from "@/lib/auth/server-helpers";
 import { buildEmailRedirectTo } from "@/lib/auth/urls";
@@ -70,12 +75,38 @@ export async function signUpAction(
     return {
       status: "confirmation_required",
       email: result.email,
-      message: "We sent a confirmation link to your email. Confirm your address, then sign in.",
+      message:
+        "Enter the 6-digit code from your email below, or open the confirmation link we sent.",
     };
   }
 
   // Email confirmation is disabled in Supabase: a session was created.
   redirect(next);
+}
+
+export async function verifyOtpAction(
+  _previousState: OtpVerifyState,
+  formData: FormData,
+): Promise<OtpVerifyState> {
+  void _previousState;
+  if (!isSupabaseConfigured()) {
+    return { status: "error", message: NOT_CONFIGURED };
+  }
+
+  const nextPath = sanitizeNextPath(readFormField(formData, "next"));
+  const rawType = readFormField(formData, "type");
+  const supabase = await createServerSupabaseClient();
+  const result = await verifyEmailOtp(supabase, {
+    email: readFormField(formData, "email"),
+    token: readFormField(formData, "token"),
+    type: rawType || "signup",
+  });
+
+  if (result.status === "error") {
+    return { status: "error", message: result.message };
+  }
+
+  return { status: "verified", nextPath };
 }
 
 export async function signOutAction(

@@ -6,7 +6,7 @@ import { signUpAction } from "@/app/auth/actions";
 import { CircleAlertIcon, MailIcon } from "@/components/icons";
 import { PasswordInput } from "@/components/ui/password-input";
 import { INITIAL_FORM_STATE } from "@/lib/auth/form-state";
-import { ResendConfirmation } from "./resend-confirmation";
+import { OtpRingVerifier } from "./otp-ring-verifier";
 
 export function SignUpForm({ next }: { next: string }) {
   const [state, action, pending] = useActionState(signUpAction, INITIAL_FORM_STATE);
@@ -24,11 +24,10 @@ export function SignUpForm({ next }: { next: string }) {
         </span>
         <h2>Check your email</h2>
         <p>
-          We sent a confirmation link to <strong>{state.email}</strong>. Confirm your address, then
-          sign in to access your workspace.
+          We sent a 6-digit confirmation code and link to <strong>{state.email}</strong>. Enter the
+          code below or open the link in your inbox.
         </p>
-        {state.message ? <p className="helper-note confirmation-note">{state.message}</p> : null}
-        <ResendConfirmation email={state.email} next={next} />
+        <OtpRingVerifier email={state.email} next={next} type="signup" />
         <p className="auth-switch">
           Already confirmed?{" "}
           <Link className="text-link" href={`/sign-in?next=${encodeURIComponent(next)}`}>

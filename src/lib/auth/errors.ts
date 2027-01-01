@@ -7,6 +7,9 @@ export type AuthErrorLike = {
 const GENERIC_SIGN_IN_ERROR = "Email or password is incorrect.";
 const GENERIC_SIGN_UP_ERROR = "We couldn't create your account right now. Please try again.";
 const RATE_LIMIT_ERROR = "Too many attempts. Wait a moment and try again.";
+const INVALID_OTP_ERROR =
+  "That code is invalid or has expired. Check the digits or request a new code.";
+const GENERIC_VERIFY_OTP_ERROR = "We couldn't verify your code right now. Please try again.";
 
 export function mapSignUpError(error: AuthErrorLike | null | undefined): string {
   if (!error) return GENERIC_SIGN_UP_ERROR;
@@ -63,6 +66,31 @@ export function mapResendError(error: AuthErrorLike | null | undefined): string 
     return RATE_LIMIT_ERROR;
   }
   return null;
+}
+
+export function mapVerifyOtpError(error: AuthErrorLike | null | undefined): string {
+  if (!error) return INVALID_OTP_ERROR;
+  if (
+    error.status === 429 ||
+    error.code === "over_email_send_rate_limit" ||
+    error.code === "over_request_rate_limit"
+  ) {
+    return RATE_LIMIT_ERROR;
+  }
+  switch (error.code) {
+    case "otp_expired":
+    case "otp_disabled":
+    case "invalid_credentials":
+    case "validation_failed":
+    case "flow_state_expired":
+    case "flow_state_not_found":
+      return INVALID_OTP_ERROR;
+    default:
+      if (typeof error.status === "number" && error.status >= 400 && error.status < 500) {
+        return INVALID_OTP_ERROR;
+      }
+      return GENERIC_VERIFY_OTP_ERROR;
+  }
 }
 
 export function getAuthPageMessage(input: {

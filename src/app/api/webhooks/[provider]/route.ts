@@ -1,13 +1,11 @@
-import type { NextRequest } from "next/server";
-import { makeError } from "@/lib/payments/errors";
-import { createStorageAdminClient, jsonError, jsonServiceResult } from "@/lib/payments/http";
+import { fail, type ServiceResult } from "../../../../lib/payments/errors";
 import {
   getWebhookSecret,
   isSupportedWebhookProvider,
   processProviderWebhook,
-  verifyWebhookSignature,
   WEBHOOK_SIGNATURE_HEADER,
-} from "@/lib/payments/webhook";
+  type WebhookSimulationResponseDTO,
+} from "../../../../lib/payments/webhook";
 
 export const dynamic = "force-dynamic";
 
@@ -15,46 +13,52 @@ type RouteContext = {
   params: Promise<{ provider: string }>;
 };
 
-export async function POST(request: NextRequest, context: RouteContext) {
+// Keep simulation responses independent of HTTP helpers that import database clients.
+function jsonWebhookResult(result: ServiceResult<WebhookSimulationResponseDTO>): Response {
+  return Response.json(
+    result.ok ? result.data : { error: { code: result.error.code, message: result.error.message } },
+    {
+      status: result.ok ? 200 : result.error.status,
+      headers: {
+        "Cache-Control": "private, no-cache, no-store, must-revalidate, max-age=0",
+        Expires: "0",
+        Pragma: "no-cache",
+      },
+    },
+  );
+}
+
+export async function POST(request: Request, context: RouteContext) {
   try {
     const { provider } = await context.params;
     if (!isSupportedWebhookProvider(provider)) {
-      return jsonError(
-        makeError(
+      return jsonWebhookResult(
+        fail(
           404,
           "NOT_FOUND",
-          "Unsupported payment provider webhook. Only the sandbox provider is enabled.",
+          "Unsupported payment provider webhook. Only sandbox simulation is available.",
         ),
       );
     }
 
     const secret = getWebhookSecret();
     if (!secret) {
-      return jsonError(
-        makeError(503, "SERVICE_UNAVAILABLE", "Webhook verification secret is not configured."),
+      return jsonWebhookResult(
+        fail(503, "SERVICE_UNAVAILABLE", "Webhook verification secret is not configured."),
       );
     }
 
-    const rawBody = await request.text();
-    const signatureHeader = request.headers.get(WEBHOOK_SIGNATURE_HEADER);
-
-    if (!verifyWebhookSignature(rawBody, signatureHeader, secret)) {
-      return jsonError(makeError(401, "UNAUTHORIZED", "Invalid or missing webhook signature."));
-    }
-
-    const adminResult = createStorageAdminClient();
-    if (!adminResult.ok) {
-      return adminResult.response;
-    }
-
-    const result = await processProviderWebhook(adminResult.supabase, {
-      provider,
-      rawBody,
-      signatureHeader,
-      secret,
-    });
-    return jsonServiceResult(result, 200);
+    return jsonWebhookResult(
+      await processProviderWebhook({
+        provider,
+        rawBody: await request.text(),
+        signatureHeader: request.headers.get(WEBHOOK_SIGNATURE_HEADER),
+        secret,
+      }),
+    );
   } catch {
-    return jsonError(makeError(500, "INTERNAL_ERROR", "We couldn't process this webhook event."));
+    return jsonWebhookResult(
+      fail(500, "INTERNAL_ERROR", "We couldn't process this sandbox simulation."),
+    );
   }
 }

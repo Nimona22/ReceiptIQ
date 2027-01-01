@@ -4,6 +4,12 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { PGlite, type Transaction } from "@electric-sql/pglite";
+import { POST as simulateWebhook } from "../src/app/api/webhooks/[provider]/route";
+import {
+  computeWebhookSignature,
+  WEBHOOK_SIGNATURE_HEADER,
+  type WebhookSimulationResponseDTO,
+} from "../src/lib/payments/webhook";
 
 const requireFromHere = createRequire(__filename);
 // PGlite's contrib subpath has ESM-only type metadata, so load its CJS build
@@ -2503,7 +2509,118 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
     });
   });
 
-  it("provider webhook verification: restricts access to service_role, enforces mismatches, replays idempotently, and audits atomically", async () => {
+  it("sandbox events leave real payment statuses, transactions, and provider audits unchanged", async (t) => {
+    const saved = process.env;
+    t.after(() => {
+      process.env = saved;
+    });
+    const secret = "whsec_fictional_simulation_regression_secret";
+    process.env = {
+      ...process.env,
+      NEXT_PUBLIC_SUPABASE_URL: "https://sandbox-webhook.example.test",
+      SUPABASE_SECRET_KEY: "sb_secret_fictional_simulation_test_only",
+      PAYMENT_PROVIDER_WEBHOOK_SECRET: secret,
+    };
+
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Alice");
+      const merchant = await seedMerchant(db, USER_A, "Alice Shop");
+      const request = await createPaymentRequest(db, USER_A, merchant, { amountMinor: 25000 });
+      const submission = await submitAs(db, null, {
+        publicCode: request.public_code,
+        provider: "sandbox",
+        reference: "SBX-SIMULATION-ONLY",
+        amountMinor: 25000,
+      });
+      const beforeAudits = await db.query("select * from public.audit_events order by id");
+
+      // Any accidental privileged RPC call executes the historical SQL against
+      // this disposable database, making its actual financial writes observable.
+      const network = t.mock.method(
+        globalThis,
+        "fetch",
+        async (...args: Parameters<typeof fetch>) => {
+          const outbound = new Request(...args);
+          assert.equal(
+            outbound.url,
+            "https://sandbox-webhook.example.test/rest/v1/rpc/verify_payment_submission_from_provider",
+          );
+          const params = (await outbound.json()) as Record<string, unknown>;
+          const result = await asServiceRole(db, (tx) =>
+            tx.query(
+              "select * from public.verify_payment_submission_from_provider($1, $2, $3, $4, $5, $6, $7, $8)",
+              [
+                params.p_provider_name,
+                params.p_provider_event_id,
+                params.p_submission_id,
+                params.p_amount_minor,
+                params.p_currency,
+                params.p_settlement_state,
+                params.p_provider_reference,
+                params.p_payload_hash,
+              ],
+            ),
+          );
+          return Response.json(result.rows);
+        },
+      );
+
+      for (const settlementState of ["settled", "settled", "pending", "failed", "reversed"]) {
+        const rawBody = JSON.stringify({
+          eventId: "evt_no_financial_side_effects",
+          submissionId: submission.submission_id,
+          amountMinor: 25000,
+          currency: "ETB",
+          settlementState,
+          providerReference: "SBX-SIMULATION-ONLY",
+        });
+        const response = await simulateWebhook(
+          new Request("http://localhost/api/webhooks/sandbox", {
+            method: "POST",
+            headers: { [WEBHOOK_SIGNATURE_HEADER]: computeWebhookSignature(rawBody, secret) },
+            body: rawBody,
+          }),
+          { params: Promise.resolve({ provider: "sandbox" }) },
+        );
+        assert.equal(response.status, 200);
+        const result = (await response.json()) as WebhookSimulationResponseDTO;
+        assert.equal(result.status, "simulated");
+        assert.equal(result.simulationOnly, true);
+        assert.equal(result.recordsChanged, false);
+      }
+
+      const states = await db.query(
+        "select s.status as submission_status, r.status as request_status from public.payment_submissions s join public.payment_requests r on r.id = s.payment_request_id where s.id = $1",
+        [submission.submission_id],
+      );
+      assert.deepEqual(states.rows, [
+        { submission_status: "pending_review", request_status: "pending_review" },
+      ]);
+      const transactions = await db.query("select * from public.transactions");
+      assert.equal(transactions.rows.length, 0, "sandbox must not create any transaction");
+      const providerAudits = await db.query(
+        "select * from public.audit_events where action = 'payment_submission.provider_verified'",
+      );
+      assert.equal(
+        providerAudits.rows.length,
+        0,
+        "sandbox must not create provider verification audits",
+      );
+      const afterAudits = await db.query("select * from public.audit_events order by id");
+      assert.deepEqual(afterAudits.rows, beforeAudits.rows);
+      const events = await db.query("select * from public.provider_webhook_events");
+      assert.equal(events.rows.length, 0, "sandbox must not persist provider events");
+      assert.equal(network.mock.callCount(), 0, "simulation must not use a database client");
+
+      const reviewed = await reviewAs(db, USER_A, submission.submission_id, "manually_confirmed");
+      assert.equal(reviewed.status, "manually_confirmed");
+      assert.equal(reviewed.request_status, "manually_confirmed");
+    });
+  });
+
+  // Historical migration coverage only: the sandbox HTTP endpoint must never
+  // reach this still-privileged RPC. Hardening it requires a future migration.
+  it("legacy provider RPC restricts service_role access, mismatches, replay, and audits", async () => {
     await withDatabase(async (db) => {
       await seedProfile(db, USER_A, "Alice");
       const merchantA = await seedMerchant(db, USER_A, "Alice Shop");

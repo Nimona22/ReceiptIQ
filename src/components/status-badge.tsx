@@ -22,7 +22,7 @@ const statusConfig: Record<Status, { label: string; icon: IconComponent }> = {
   created: { label: "Awaiting payment", icon: CircleDashedIcon },
   submitted: { label: "Submitted", icon: SendIcon },
   pending_review: { label: "Pending review", icon: ClockIcon },
-  verified: { label: "Provider verified", icon: ShieldCheckIcon },
+  verified: { label: "Provider status recorded", icon: ShieldCheckIcon },
   manually_confirmed: { label: "Manually confirmed", icon: UserCheckIcon },
   rejected: { label: "Rejected", icon: XCircleIcon },
   expired: { label: "Expired", icon: CalendarIcon },
@@ -32,7 +32,14 @@ const statusConfig: Record<Status, { label: string; icon: IconComponent }> = {
 export function StatusBadge({ status }: { status: Status }) {
   const { label, icon: Icon } = statusConfig[status];
   return (
-    <span className={`status-badge status-${status}`}>
+    <span
+      className={`status-badge status-${status}`}
+      title={
+        status === "verified"
+          ? "The verified status is reserved for authorized live provider confirmation. No live provider is connected; historical records may need review."
+          : undefined
+      }
+    >
       <Icon size={13} strokeWidth={2.1} />
       <span>{label}</span>
     </span>

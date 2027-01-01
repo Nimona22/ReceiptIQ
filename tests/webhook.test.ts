@@ -1,218 +1,250 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { POST } from "../src/app/api/webhooks/[provider]/route";
 import {
-  computePayloadHash,
   computeWebhookSignature,
   isSupportedWebhookProvider,
   processProviderWebhook,
   providerWebhookPayloadSchema,
   verifyWebhookSignature,
-  type WebhookRpcClient,
+  WEBHOOK_SIGNATURE_HEADER,
+  type WebhookSimulationResponseDTO,
 } from "../src/lib/payments/webhook";
 
 const SECRET = "whsec_sandbox_test_secret_value_123456";
 const SUBMISSION_ID = "44444444-4444-4444-8444-444444444444";
-const TX_ID = "55555555-5555-4555-8555-555555555555";
-const EVENT_ROW_ID = "66666666-6666-4666-8666-666666666666";
+const PAYLOAD = {
+  eventId: "evt_sandbox_100",
+  submissionId: SUBMISSION_ID,
+  amountMinor: 25000,
+  currency: "ETB",
+  settlementState: "settled",
+  providerReference: "SBX-100",
+};
+const RAW_BODY = JSON.stringify(PAYLOAD);
+type WebhookErrorResponse = { error: { code: string; message: string } };
 
-function createFakeWebhookClient(
-  handler: (
-    fnName: string,
-    args: unknown,
-  ) => {
-    data: unknown;
-    error: { code?: string; message?: string } | null;
-  },
-) {
-  const calls: Array<{ fnName: string; args: unknown }> = [];
-  const client: WebhookRpcClient = {
-    async rpc(fnName: string, args: unknown) {
-      calls.push({ fnName, args });
-      return handler(fnName, args);
-    },
-  } as unknown as WebhookRpcClient;
-  return { client, calls };
+function signedParams(rawBody = RAW_BODY) {
+  return {
+    provider: "sandbox",
+    rawBody,
+    signatureHeader: computeWebhookSignature(rawBody, SECRET),
+    secret: SECRET,
+  };
 }
 
-describe("sandbox provider webhook verification", () => {
-  it("verifies HMAC-SHA256 signatures in constant time and rejects invalid/missing/tampered values", () => {
-    const rawBody = JSON.stringify({ eventId: "evt_1", amountMinor: 12500 });
-    const sig = computeWebhookSignature(rawBody, SECRET);
+function webhookRequest(
+  rawBody = RAW_BODY,
+  signature: string | null = computeWebhookSignature(rawBody, SECRET),
+) {
+  return new Request("http://localhost/api/webhooks/sandbox", {
+    method: "POST",
+    headers: signature === null ? {} : { [WEBHOOK_SIGNATURE_HEADER]: signature },
+    body: rawBody,
+  });
+}
 
-    assert.equal(verifyWebhookSignature(rawBody, sig, SECRET), true);
-    assert.equal(verifyWebhookSignature(rawBody, `sha256=${sig}`, SECRET), true);
-    assert.equal(verifyWebhookSignature(rawBody, sig.toUpperCase(), SECRET), true);
-
-    assert.equal(verifyWebhookSignature(rawBody, null, SECRET), false);
-    assert.equal(verifyWebhookSignature(rawBody, "", SECRET), false);
-    assert.equal(verifyWebhookSignature(rawBody, sig, null), false);
-    assert.equal(verifyWebhookSignature(rawBody, sig, "wrong-secret"), false);
-    assert.equal(verifyWebhookSignature(`${rawBody} `, sig, SECRET), false);
-    assert.equal(verifyWebhookSignature(rawBody, "not-hex", SECRET), false);
-    assert.equal(verifyWebhookSignature(rawBody, "a".repeat(62), SECRET), false);
+describe("sandbox webhook simulation", () => {
+  it("uses HMAC-SHA256 and rejects invalid, missing, or tampered signatures", () => {
+    assert.equal(
+      computeWebhookSignature("Hi There", String.fromCharCode(11).repeat(20)),
+      "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7",
+    );
+    const sig = computeWebhookSignature(RAW_BODY, SECRET);
+    for (const signature of [sig, "sha256=" + sig, sig.toUpperCase()]) {
+      assert.equal(verifyWebhookSignature(RAW_BODY, signature, SECRET), true);
+    }
+    for (const signature of [null, "", "not-hex", "a".repeat(62), "0".repeat(64)]) {
+      assert.equal(verifyWebhookSignature(RAW_BODY, signature, SECRET), false);
+    }
+    assert.equal(verifyWebhookSignature(RAW_BODY, sig, null), false);
+    assert.equal(verifyWebhookSignature(RAW_BODY, sig, "wrong-secret"), false);
+    assert.equal(verifyWebhookSignature(RAW_BODY + " ", sig, SECRET), false);
   });
 
-  it("restricts supported providers strictly to sandbox", () => {
+  it("restricts supported providers to sandbox and normalizes its name", async () => {
     assert.equal(isSupportedWebhookProvider("sandbox"), true);
-    assert.equal(isSupportedWebhookProvider("SANDBOX"), true);
-    assert.equal(isSupportedWebhookProvider("telebirr"), false);
-    assert.equal(isSupportedWebhookProvider("cbe"), false);
-    assert.equal(isSupportedWebhookProvider(""), false);
+    assert.equal(isSupportedWebhookProvider(" SANDBOX "), true);
+    for (const provider of ["telebirr", "cbe", "", "sandbox-live"]) {
+      const result = await processProviderWebhook({ ...signedParams(), provider });
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.equal(result.error.status, 404);
+    }
+    const result = await processProviderWebhook({ ...signedParams(), provider: " SANDBOX " });
+    assert.equal(result.ok, true);
+    if (result.ok) assert.equal(result.data.provider, "sandbox");
   });
 
-  it("validates webhook payload schema strictly", () => {
-    const ok = providerWebhookPayloadSchema.safeParse({
-      eventId: "  evt_sandbox_001  ",
-      submissionId: SUBMISSION_ID,
-      amountMinor: 12500,
+  it("normalizes valid payload fields and strictly rejects invalid amounts, states, and extra fields", () => {
+    const valid = providerWebhookPayloadSchema.safeParse({
+      ...PAYLOAD,
+      eventId: "  evt_sandbox_100  ",
       currency: "etb",
-      settlementState: "settled",
-      providerReference: "SBX-001",
     });
-    assert.equal(ok.success, true);
-    if (ok.success) {
-      assert.equal(ok.data.eventId, "evt_sandbox_001");
-      assert.equal(ok.data.currency, "ETB");
+    assert.equal(valid.success, true);
+    if (valid.success) {
+      assert.equal(valid.data.eventId, "evt_sandbox_100");
+      assert.equal(valid.data.currency, "ETB");
     }
+    for (const invalid of [
+      { ...PAYLOAD, amountMinor: 12.5 },
+      { ...PAYLOAD, amountMinor: 0 },
+      { ...PAYLOAD, amountMinor: Number.MAX_SAFE_INTEGER + 1 },
+      { ...PAYLOAD, settlementState: "verified" },
+      { ...PAYLOAD, submissionId: "not-a-uuid" },
+      { ...PAYLOAD, extra: true },
+    ]) {
+      assert.equal(providerWebhookPayloadSchema.safeParse(invalid).success, false);
+    }
+  });
 
+  it("returns an explicitly labelled simulation without claiming payment verification or persisted IDs", async () => {
+    const result = await processProviderWebhook(signedParams());
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    const { message, ...data } = result.data;
+    assert.deepEqual(data, {
+      provider: "sandbox",
+      sandbox: true,
+      simulationOnly: true,
+      recordsChanged: false,
+      status: "simulated",
+      submissionId: SUBMISSION_ID,
+      eventId: "evt_sandbox_100",
+    });
+    assert.match(message, /sandbox simulation only/i);
+    assert.match(message, /no payment or financial records were changed/i);
+    assert.match(message, /does not confirm provider settlement/i);
+    assert.equal("transactionId" in data, false);
+    assert.equal("requestStatus" in data, false);
+    assert.equal("idempotentReplay" in data, false);
+  });
+
+  it("keeps all settlement states and repeated deliveries simulation-only", async () => {
+    for (const settlementState of ["pending", "settled", "failed", "reversed"]) {
+      const params = signedParams(JSON.stringify({ ...PAYLOAD, settlementState }));
+      const first = await processProviderWebhook(params);
+      const replay = await processProviderWebhook(params);
+      assert.deepEqual(first, replay);
+      assert.equal(first.ok, true);
+      if (first.ok) {
+        assert.equal(first.data.status, "simulated");
+        assert.equal(first.data.recordsChanged, false);
+      }
+    }
+  });
+
+  it("rejects missing configuration and invalid signatures before parsing the body", async () => {
+    for (const [params, status] of [
+      [{ ...signedParams(), secret: null }, 503],
+      [{ ...signedParams(), signatureHeader: null }, 401],
+      [{ ...signedParams(), signatureHeader: "0".repeat(64) }, 401],
+      [{ ...signedParams(), rawBody: "invalid JSON" }, 401],
+    ] as const) {
+      const result = await processProviderWebhook(params);
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.equal(result.error.status, status);
+    }
+  });
+
+  it("rejects correctly signed malformed JSON and invalid payloads", async () => {
+    for (const [body, status] of [
+      ["{", 400],
+      ["null", 422],
+      ["[]", 422],
+      ["{}", 422],
+      [JSON.stringify({ ...PAYLOAD, amountMinor: -1 }), 422],
+      [JSON.stringify({ ...PAYLOAD, settlementState: "verified" }), 422],
+      [JSON.stringify({ ...PAYLOAD, status: "verified", sandbox: false }), 422],
+    ] as const) {
+      const result = await processProviderWebhook(signedParams(body));
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.equal(result.error.status, status);
+    }
+  });
+});
+
+describe("sandbox webhook endpoint", () => {
+  it("simulates a signed event without Supabase credentials or any network access", async (t) => {
+    const saved = process.env;
+    t.after(() => {
+      process.env = saved;
+    });
+    process.env = { NODE_ENV: "test", PAYMENT_PROVIDER_WEBHOOK_SECRET: SECRET };
+    const network = t.mock.method(globalThis, "fetch", async () => {
+      throw new Error("Sandbox simulation must never access the network.");
+    });
+
+    const response = await POST(webhookRequest(), {
+      params: Promise.resolve({ provider: "sandbox" }),
+    });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("Cache-Control") ?? "", /no-store/);
+    const result = (await response.json()) as WebhookSimulationResponseDTO;
+    assert.equal(result.sandbox, true);
+    assert.equal(result.simulationOnly, true);
+    assert.equal(result.recordsChanged, false);
+    assert.equal(result.status, "simulated");
+    assert.match(result.message, /no payment or financial records were changed/i);
+    assert.equal(network.mock.callCount(), 0);
+  });
+
+  it("rejects unsupported providers, invalid signatures, and invalid payloads at the endpoint", async (t) => {
+    const saved = process.env;
+    t.after(() => {
+      process.env = saved;
+    });
+    process.env = { NODE_ENV: "test", PAYMENT_PROVIDER_WEBHOOK_SECRET: SECRET };
+    const network = t.mock.method(globalThis, "fetch", async () => {
+      throw new Error("Rejected sandbox events must never access the network.");
+    });
+    for (const [provider, body, signature, status, code] of [
+      ["telebirr", RAW_BODY, computeWebhookSignature(RAW_BODY, SECRET), 404, "NOT_FOUND"],
+      ["sandbox", RAW_BODY, null, 401, "UNAUTHORIZED"],
+      ["sandbox", RAW_BODY, "0".repeat(64), 401, "UNAUTHORIZED"],
+      ["sandbox", "{", computeWebhookSignature("{", SECRET), 400, "BAD_REQUEST"],
+      ["sandbox", "{}", computeWebhookSignature("{}", SECRET), 422, "UNPROCESSABLE_ENTITY"],
+    ] as const) {
+      const response = await POST(webhookRequest(body, signature), {
+        params: Promise.resolve({ provider }),
+      });
+      assert.equal(response.status, status);
+      assert.equal(((await response.json()) as WebhookErrorResponse).error.code, code);
+      assert.match(response.headers.get("Cache-Control") ?? "", /no-store/);
+    }
+    assert.equal(network.mock.callCount(), 0);
+  });
+
+  it("fails closed when the webhook secret is absent", async (t) => {
+    const saved = process.env;
+    t.after(() => {
+      process.env = saved;
+    });
+    process.env = { NODE_ENV: "test" };
+    const response = await POST(webhookRequest(), {
+      params: Promise.resolve({ provider: "sandbox" }),
+    });
+    assert.equal(response.status, 503);
     assert.equal(
-      providerWebhookPayloadSchema.safeParse({
-        eventId: "evt_1",
-        submissionId: SUBMISSION_ID,
-        amountMinor: 12.5,
-        currency: "ETB",
-        settlementState: "settled",
-      }).success,
-      false,
-    );
-    assert.equal(
-      providerWebhookPayloadSchema.safeParse({
-        eventId: "evt_1",
-        submissionId: SUBMISSION_ID,
-        amountMinor: 12500,
-        currency: "ETB",
-        settlementState: "verified",
-      }).success,
-      false,
-    );
-    assert.equal(
-      providerWebhookPayloadSchema.safeParse({
-        eventId: "evt_1",
-        submissionId: SUBMISSION_ID,
-        amountMinor: 12500,
-        currency: "ETB",
-        settlementState: "settled",
-        extra: true,
-      }).success,
-      false,
+      ((await response.json()) as WebhookErrorResponse).error.code,
+      "SERVICE_UNAVAILABLE",
     );
   });
 
-  it("processes valid signed sandbox webhooks, forwards payload hash, and handles error states safely", async () => {
-    const payload = JSON.stringify({
-      eventId: "evt_sandbox_100",
-      submissionId: SUBMISSION_ID,
-      amountMinor: 25000,
-      currency: "ETB",
-      settlementState: "settled",
-      providerReference: "SBX-100",
+  it("returns a safe error if reading the request fails", async (t) => {
+    const saved = process.env;
+    t.after(() => {
+      process.env = saved;
     });
-    const sig = computeWebhookSignature(payload, SECRET);
-    const expectedHash = computePayloadHash(payload);
-
-    // Unsupported provider -> 404
-    const { client, calls } = createFakeWebhookClient(() => ({
-      data: [
-        {
-          submission_id: SUBMISSION_ID,
-          status: "verified",
-          request_status: "verified",
-          transaction_id: TX_ID,
-          event_id: EVENT_ROW_ID,
-          idempotent_replay: false,
-          message: "Submission verified by payment provider webhook.",
-        },
-      ],
-      error: null,
-    }));
-
-    const badProvider = await processProviderWebhook(client, {
-      provider: "telebirr",
-      rawBody: payload,
-      signatureHeader: sig,
-      secret: SECRET,
+    process.env = { NODE_ENV: "test", PAYMENT_PROVIDER_WEBHOOK_SECRET: SECRET };
+    const request = webhookRequest();
+    t.mock.method(request, "text", async () => {
+      throw new Error("fictional-private-detail");
     });
-    assert.equal(badProvider.ok, false);
-    if (!badProvider.ok) assert.equal(badProvider.error.status, 404);
-
-    // Missing secret -> 503
-    const noSecret = await processProviderWebhook(client, {
-      provider: "sandbox",
-      rawBody: payload,
-      signatureHeader: sig,
-      secret: null,
-    });
-    assert.equal(noSecret.ok, false);
-    if (!noSecret.ok) assert.equal(noSecret.error.status, 503);
-
-    // Invalid signature -> 401
-    const badSig = await processProviderWebhook(client, {
-      provider: "sandbox",
-      rawBody: payload,
-      signatureHeader: "0".repeat(64),
-      secret: SECRET,
-    });
-    assert.equal(badSig.ok, false);
-    if (!badSig.ok) assert.equal(badSig.error.status, 401);
-    assert.equal(calls.length, 0);
-
-    // Valid signed payload -> 200
-    const ok = await processProviderWebhook(client, {
-      provider: "sandbox",
-      rawBody: payload,
-      signatureHeader: `sha256=${sig}`,
-      secret: SECRET,
-    });
-    assert.equal(ok.ok, true);
-    if (ok.ok) {
-      assert.equal(ok.data.provider, "sandbox");
-      assert.equal(ok.data.sandbox, true);
-      assert.equal(ok.data.status, "verified");
-      assert.equal(ok.data.transactionId, TX_ID);
-      assert.equal(ok.data.idempotentReplay, false);
-    }
-    assert.equal(calls[0]?.fnName, "verify_payment_submission_from_provider");
-    assert.equal((calls[0]?.args as Record<string, unknown>).p_payload_hash, expectedHash);
-
-    // Mismatch error 22023 -> 422
-    const mismatchClient = createFakeWebhookClient(() => ({
-      data: null,
-      error: { code: "22023", message: "provider amount does not match the payment request" },
-    }));
-    const mismatch = await processProviderWebhook(mismatchClient.client, {
-      provider: "sandbox",
-      rawBody: payload,
-      signatureHeader: sig,
-      secret: SECRET,
-    });
-    assert.equal(mismatch.ok, false);
-    if (!mismatch.ok) assert.equal(mismatch.error.status, 422);
-
-    // Replay conflict 55000 -> 409
-    const conflictClient = createFakeWebhookClient(() => ({
-      data: null,
-      error: {
-        code: "55000",
-        message: "webhook event id was already processed with a different payload",
-      },
-    }));
-    const conflict = await processProviderWebhook(conflictClient.client, {
-      provider: "sandbox",
-      rawBody: payload,
-      signatureHeader: sig,
-      secret: SECRET,
-    });
-    assert.equal(conflict.ok, false);
-    if (!conflict.ok) assert.equal(conflict.error.status, 409);
+    const response = await POST(request, { params: Promise.resolve({ provider: "sandbox" }) });
+    assert.equal(response.status, 500);
+    const result = (await response.json()) as WebhookErrorResponse;
+    assert.equal(result.error.code, "INTERNAL_ERROR");
+    assert.equal(JSON.stringify(result).includes("fictional-private-detail"), false);
   });
 });

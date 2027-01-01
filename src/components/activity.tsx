@@ -18,7 +18,7 @@ export function Activity({ store, hydrated }: { store: DemoStore; hydrated: bool
         detail: {
           manual: "Manual entry",
           receipt: "Receipt",
-          payment_provider: "Payment provider",
+          payment_provider: "Provider source",
         }[entry.source],
         status: requests.get(entry.paymentRequestId)?.status,
       }))
@@ -107,7 +107,7 @@ export function Activity({ store, hydrated }: { store: DemoStore; hydrated: bool
 const SOURCE_LABELS: Record<TransactionDTO["source"], string> = {
   manual: "Manual entry",
   receipt: "Receipt",
-  payment_provider: "Payment provider",
+  payment_provider: "Provider source",
 };
 
 export function LiveActivity({
@@ -129,12 +129,8 @@ export function LiveActivity({
         date: entry.occurredAt,
         detail: `${SOURCE_LABELS[entry.source]} · ${entry.transactionType === "income" ? "Income" : "Expense"}`,
         status: null as PaymentRequestDTO["status"] | null,
-        sourceBadge:
-          entry.source === "payment_provider"
-            ? ("verified" as const)
-            : entry.source === "manual"
-              ? ("manually_confirmed" as const)
-              : null,
+        sourceBadge: entry.source === "manual" ? ("manually_confirmed" as const) : null,
+        sourceLabel: SOURCE_LABELS[entry.source],
         amountMinor: entry.amountMinor,
         currency: entry.currency,
       }))
@@ -145,6 +141,7 @@ export function LiveActivity({
         detail: request.publicCode,
         status: getEffectiveStatus(request.status, request.expiresAt),
         sourceBadge: null,
+        sourceLabel: null,
         amountMinor: request.amountMinor,
         currency: request.currency,
       }));
@@ -206,7 +203,7 @@ export function LiveActivity({
                   ) : row.sourceBadge ? (
                     <StatusBadge status={row.sourceBadge} />
                   ) : (
-                    "Receipt"
+                    row.sourceLabel
                   )}
                 </td>
                 <td className="money">{formatMoneyMinor(row.amountMinor, row.currency)}</td>

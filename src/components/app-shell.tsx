@@ -308,8 +308,8 @@ export function AppShell({
             />
             {mode === "live" ? (
               <p>
-                <strong>Manual review mode</strong> Stored in your merchant workspace. Only a
-                payment provider can mark a payment verified.
+                <strong>Manual review mode</strong> No live payment provider is connected. Sandbox
+                simulations never change payments or financial records.
               </p>
             ) : (
               <p>

@@ -133,7 +133,7 @@ and pay/status panels tighten padding.
   | `created` | Awaiting payment | dashed circle | neutral |
   | `submitted` | Submitted | send | warning |
   | `pending_review` | Pending review | clock | warning |
-  | `verified` | Provider verified | shield-check | info |
+  | `verified` | Provider status recorded | shield-check | info |
   | `manually_confirmed` | Manually confirmed | user-check | success |
   | `rejected` | Rejected | x-circle | danger |
   | `expired` | Expired | calendar | neutral |
@@ -141,8 +141,10 @@ and pay/status panels tighten padding.
 
   `manually_confirmed` and `verified` are deliberately different in label,
   icon, and tone. No current UI path can produce `verified`; it is reserved for
-  a future authenticated provider confirmation. Manual review is never shown as
-  bank verification.
+  a future authenticated provider confirmation. With no live integration connected,
+  existing `verified` values are labelled as recorded statuses, without asserting
+  settlement. "Provider verified" language is reserved for an authorized live
+  integration. Manual review is never shown as bank verification.
 - **Panels and lists**: `.panel`, `.panel-heading`, `.data-table` /
   `.responsive-table`, `.filter-chip` (`aria-pressed`), `.search-field`,
   `.empty-state`, `.created-banner`.

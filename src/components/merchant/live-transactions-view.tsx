@@ -26,7 +26,7 @@ const TYPE_OPTIONS: ReadonlyArray<{ key: TypeFilter; label: string }> = [
 const SOURCE_LABELS: Record<TransactionDTO["source"], string> = {
   manual: "Manual",
   receipt: "Receipt",
-  payment_provider: "Provider",
+  payment_provider: "Provider source",
 };
 
 const PAGE_SIZE = 20;
@@ -280,8 +280,7 @@ export function LiveTransactionsView({ context }: { context: LiveMerchantContext
             <div>
               <h2 id="manual-tx-title">Record manual transaction</h2>
               <p>
-                Saved with source “Manual”. Manual entries are distinct from provider-verified
-                payments.
+                Saved with source “Manual”. This records a human entry, not provider settlement.
               </p>
             </div>
           </div>
@@ -441,7 +440,7 @@ export function LiveTransactionsView({ context }: { context: LiveMerchantContext
               </div>
               <p className="field-hint">
                 Income sources — Manual:{" "}
-                {formatMoneyMinor(bucket.manualIncomeMinor, bucket.currency)} · Provider:{" "}
+                {formatMoneyMinor(bucket.manualIncomeMinor, bucket.currency)} · Provider source:{" "}
                 {formatMoneyMinor(bucket.providerIncomeMinor, bucket.currency)} · Receipt:{" "}
                 {formatMoneyMinor(bucket.receiptIncomeMinor, bucket.currency)}
               </p>
@@ -546,7 +545,7 @@ export function LiveTransactionsView({ context }: { context: LiveMerchantContext
               <option value="all">All sources</option>
               <option value="manual">Manual</option>
               <option value="receipt">Receipt</option>
-              <option value="payment_provider">Provider</option>
+              <option value="payment_provider">Provider source</option>
             </select>
           </div>
 

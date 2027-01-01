@@ -37,6 +37,7 @@ See [docs/DEMO_MODE.md](docs/DEMO_MODE.md) for the demo workflow and limitations
 - Private evidence/receipt storage signed URLs require `SUPABASE_SECRET_KEY` (server-only). Optional AI receipt suggestions require `AI_BASE_URL`, `AI_API_KEY`, and `AI_MODEL` (server-only); the app degrades safely to manual entry without them.
 - No bank/payment-provider integration is connected.
 - No automatic payment verification is performed.
+- `POST /api/webhooks/sandbox` is a non-mutating simulation. It validates a sandbox signature and payload, returns `simulationOnly: true` and `recordsChanged: false`, and never verifies payments or creates financial/audit records. It needs only the server-side `PAYMENT_PROVIDER_WEBHOOK_SECRET`, not a Supabase service-role key. See the [API contract](docs/API_CONTRACT.md#sandbox-webhook-simulation) and [historical RPC caveat](docs/SECURITY.md#historical-provider-rpc-and-existing-records).
 - Do not enter real customer or banking information.
 
 The demo is intended to validate the merchant workflow and support a university presentation, not to process real payments.

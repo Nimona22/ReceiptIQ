@@ -1,9 +1,7 @@
 import "server-only";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import type { Database } from "../supabase/database.types";
-import { fail, mapWorkflowRpcError, type ServiceResult } from "./errors";
+import { fail, type ServiceResult } from "./errors";
 import {
   amountMinorSchema,
   currencySchema,
@@ -13,11 +11,13 @@ import {
 } from "./validation";
 
 /**
- * Server-only sandbox payment-provider webhook verification helpers.
+ * Server-only, non-mutating sandbox webhook simulation.
  *
  * No live bank or mobile-money API is connected yet. Only the explicitly
  * allowed "sandbox" provider is accepted, and signatures are verified via
  * HMAC-SHA256 over the raw request body using `crypto.timingSafeEqual`.
+ * A valid sandbox signature authenticates test input, never real settlement.
+ * This module has no database client and must never invoke a verification RPC.
  *
  * NEVER import this module from Client Components or prefix
  * PAYMENT_PROVIDER_WEBHOOK_SECRET with NEXT_PUBLIC_.
@@ -77,19 +77,16 @@ export const providerWebhookPayloadSchema = z
 
 export type ProviderWebhookPayload = z.infer<typeof providerWebhookPayloadSchema>;
 
-export type WebhookVerificationResponseDTO = {
+export type WebhookSimulationResponseDTO = {
   provider: SupportedWebhookProvider;
   sandbox: true;
+  simulationOnly: true;
+  recordsChanged: false;
+  status: "simulated";
   submissionId: string;
-  status: string;
-  requestStatus: string;
-  transactionId: string | null;
   eventId: string;
-  idempotentReplay: boolean;
   message: string;
 };
-
-export type WebhookRpcClient = Pick<SupabaseClient<Database>, "rpc">;
 
 export function getWebhookSecret(): string | null {
   assertServerRuntime();
@@ -105,10 +102,6 @@ export function isSupportedWebhookProvider(
 
 export function computeWebhookSignature(rawBody: string, secret: string): string {
   return createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
-}
-
-export function computePayloadHash(rawBody: string): string {
-  return createHash("sha256").update(rawBody, "utf8").digest("hex");
 }
 
 /**
@@ -141,21 +134,18 @@ export function verifyWebhookSignature(
   return timingSafeEqual(expectedBuf, providedBuf);
 }
 
-export async function processProviderWebhook(
-  adminClient: WebhookRpcClient,
-  params: {
-    provider: string;
-    rawBody: string;
-    signatureHeader: string | null;
-    secret: string | null;
-  },
-): Promise<ServiceResult<WebhookVerificationResponseDTO>> {
+export async function processProviderWebhook(params: {
+  provider: string;
+  rawBody: string;
+  signatureHeader: string | null;
+  secret: string | null;
+}): Promise<ServiceResult<WebhookSimulationResponseDTO>> {
   const normalizedProvider = params.provider.trim().toLowerCase();
   if (!isSupportedWebhookProvider(normalizedProvider)) {
     return fail(
       404,
       "NOT_FOUND",
-      "Unsupported payment provider webhook. Only the sandbox provider is enabled.",
+      "Unsupported payment provider webhook. Only sandbox simulation is available.",
     );
   }
 
@@ -179,46 +169,20 @@ export async function processProviderWebhook(
     return fail(422, "UNPROCESSABLE_ENTITY", firstValidationMessage(parsedPayload.error));
   }
 
-  const payloadHash = computePayloadHash(params.rawBody);
   const payload = parsedPayload.data;
-
-  const { data, error } = await adminClient.rpc("verify_payment_submission_from_provider", {
-    p_provider_name: normalizedProvider,
-    p_provider_event_id: payload.eventId,
-    p_submission_id: payload.submissionId,
-    p_amount_minor: payload.amountMinor,
-    p_currency: payload.currency,
-    p_settlement_state: payload.settlementState,
-    p_provider_reference: payload.providerReference,
-    p_payload_hash: payloadHash,
-  });
-
-  if (error) {
-    const mapped = mapWorkflowRpcError(error, "review");
-    // Return 422 for settlement/amount/currency mismatch errors on signed payloads.
-    if (error.code === "22023") {
-      return fail(422, "UNPROCESSABLE_ENTITY", mapped.message);
-    }
-    return { ok: false, error: mapped };
-  }
-
-  const row = Array.isArray(data) ? data[0] : data;
-  if (!row) {
-    return fail(500, "INTERNAL_ERROR", "We couldn't process this webhook event.");
-  }
 
   return {
     ok: true,
     data: {
       provider: normalizedProvider,
       sandbox: true,
-      submissionId: row.submission_id,
-      status: row.status,
-      requestStatus: row.request_status,
-      transactionId: row.transaction_id,
-      eventId: row.event_id,
-      idempotentReplay: row.idempotent_replay,
-      message: row.message,
+      simulationOnly: true,
+      recordsChanged: false,
+      status: "simulated",
+      submissionId: payload.submissionId,
+      eventId: payload.eventId,
+      message:
+        "Sandbox simulation only. Signature and payload are valid. No payment or financial records were changed. This does not confirm provider settlement.",
     },
   };
 }

@@ -101,7 +101,7 @@ const closedStateContent: Record<
   },
   verified: {
     heading: "This request is already closed",
-    copy: "This payment request has been verified by an authorized payment provider.",
+    copy: "This is a browser demo status only. It does not confirm a real payment or provider settlement.",
     tone: "info",
     icon: ShieldCheckIcon,
   },

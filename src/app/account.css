@@ -256,6 +256,289 @@
 .confirmation-panel h2 {
   margin: var(--space-compact) 0;
 }
+
+/* 6-digit orbital OTP verifier */
+.otp-verifier {
+  display: grid;
+  gap: var(--space-md);
+  justify-items: center;
+  margin-block: var(--space-md);
+}
+.otp-stage {
+  --otp-box-w: 46px;
+  --otp-box-h: 54px;
+  --otp-step: 54px;
+  --otp-radius: 58px;
+  position: relative;
+  width: 100%;
+  height: 172px;
+  display: grid;
+  place-items: center;
+}
+.otp-orbit-track {
+  position: absolute;
+  width: calc(var(--otp-radius) * 2);
+  height: calc(var(--otp-radius) * 2);
+  border-radius: 999px;
+  border: 1.5px dashed var(--border-strong);
+  background: radial-gradient(circle, var(--sage) 0%, transparent 70%);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transform: scale(0.76);
+  transition:
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.otp-orbit-center {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--coral);
+  box-shadow: 0 0 0 5px var(--ivory-surface);
+}
+.otp-stage.is-orbit .otp-orbit-track {
+  opacity: 1;
+  transform: scale(1);
+}
+.otp-stage.is-converging .otp-orbit-track {
+  opacity: 0.4;
+  transform: scale(0.55);
+  border-color: var(--success);
+}
+.otp-ring {
+  position: relative;
+  width: 0;
+  height: 0;
+}
+.otp-stage.is-orbit .otp-ring {
+  animation: otp-orbit-spin 3.2s linear infinite;
+}
+.otp-stage.is-error .otp-ring {
+  animation: otp-shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+.otp-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--otp-box-w);
+  height: var(--otp-box-h);
+  margin-left: calc(var(--otp-box-w) / -2);
+  margin-top: calc(var(--otp-box-h) / -2);
+  transform: translateX(calc((var(--otp-index) - 2.5) * var(--otp-step)));
+  transition:
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease;
+}
+.otp-stage.is-orbit .otp-slot {
+  transform: rotate(calc(var(--otp-index) * 60deg)) translateY(calc(-1 * var(--otp-radius)))
+    rotate(calc(var(--otp-index) * -60deg));
+}
+.otp-stage.is-converging .otp-slot,
+.otp-stage.is-verified .otp-slot {
+  transform: translate(0, 0) scale(0.28);
+  opacity: 0;
+  pointer-events: none;
+}
+.otp-digit-face {
+  width: 100%;
+  height: 100%;
+}
+.otp-stage.is-orbit .otp-digit-face {
+  animation: otp-counter-spin 3.2s linear infinite;
+}
+.otp-digit-input {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  text-align: center;
+  font-family: var(--font-heading);
+  font-size: 1.375rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--forest);
+  background: var(--ivory-surface);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  caret-color: var(--coral-deep);
+}
+.otp-digit-input:hover:not(:disabled) {
+  border-color: var(--forest);
+}
+.otp-digit-input:focus {
+  border-color: var(--forest);
+  outline: 2px solid var(--coral-deep);
+  outline-offset: 2px;
+}
+.otp-digit-input.is-filled {
+  border-color: var(--forest);
+  background: var(--ivory-surface);
+}
+.otp-stage.is-orbit .otp-digit-input {
+  border-color: var(--forest);
+  background: var(--sage);
+  color: var(--forest);
+  box-shadow: 0 4px 12px rgb(16 61 48 / 12%);
+}
+.otp-stage.is-converging .otp-digit-input {
+  border-color: var(--success);
+  background: var(--success-bg);
+  color: var(--success);
+}
+.otp-stage.is-error .otp-digit-input {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.otp-verified-badge {
+  position: absolute;
+  width: 68px;
+  height: 68px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--success-bg);
+  color: var(--success);
+  border: 2px solid var(--success);
+  animation: otp-badge-pop 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.otp-verified-check path {
+  stroke-dasharray: 32;
+  stroke-dashoffset: 32;
+  animation: otp-check-draw 320ms 120ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.otp-status-note {
+  font-size: var(--label);
+  color: var(--text-muted);
+  font-weight: 560;
+  text-align: center;
+}
+.otp-verified-panel {
+  width: 100%;
+  display: grid;
+  gap: var(--space-compact);
+  text-align: center;
+}
+.otp-verified-heading {
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  font-weight: 650;
+  color: var(--success);
+}
+.otp-alert {
+  width: 100%;
+}
+.otp-resend-row {
+  display: flex;
+  justify-content: center;
+}
+.auth-otp-toggle {
+  text-align: center;
+  font-size: var(--label);
+  padding-top: var(--space-xs);
+}
+.auth-otp-panel {
+  display: grid;
+  gap: var(--space-md);
+}
+.auth-otp-panel-header {
+  display: grid;
+  gap: var(--space-xs);
+}
+.auth-otp-panel-header h2 {
+  font-size: 1.1875rem;
+}
+.auth-otp-panel-header p {
+  color: var(--text-muted);
+  font-size: var(--label);
+}
+
+@keyframes otp-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes otp-counter-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
+}
+@keyframes otp-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-8px);
+  }
+  40% {
+    transform: translateX(7px);
+  }
+  60% {
+    transform: translateX(-5px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+@keyframes otp-badge-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes otp-check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (max-width: 479px) {
+  .otp-stage {
+    --otp-box-w: 42px;
+    --otp-box-h: 50px;
+    --otp-step: 46px;
+    --otp-radius: 50px;
+    height: 156px;
+  }
+  .otp-digit-input {
+    font-size: 1.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .otp-stage.is-orbit .otp-ring,
+  .otp-stage.is-orbit .otp-digit-face,
+  .otp-stage.is-error .otp-ring,
+  .otp-verified-badge,
+  .otp-verified-check path {
+    animation: none !important;
+  }
+  .otp-stage.is-orbit .otp-slot {
+    transform: translateX(calc((var(--otp-index) - 2.5) * var(--otp-step)));
+  }
+  .otp-stage.is-orbit .otp-orbit-track {
+    opacity: 0;
+  }
+  .otp-verified-check path {
+    stroke-dashoffset: 0;
+  }
+}
 .auth-trust-list {
   list-style: none;
   display: grid;

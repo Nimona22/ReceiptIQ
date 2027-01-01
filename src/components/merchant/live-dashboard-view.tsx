@@ -160,7 +160,7 @@ export function LiveDashboardView({ context }: { context: LiveMerchantContext })
             )}
             <p>
               {primarySummary
-                ? `Manual: ${formatMoneyMinor(primarySummary.manualIncomeMinor, primarySummary.currency)} · Provider verified: ${formatMoneyMinor(primarySummary.providerIncomeMinor, primarySummary.currency)}`
+                ? `Manual: ${formatMoneyMinor(primarySummary.manualIncomeMinor, primarySummary.currency)} · Provider source: ${formatMoneyMinor(primarySummary.providerIncomeMinor, primarySummary.currency)}`
                 : "Computed from persisted transaction records"}
             </p>
             {otherSummaries && otherSummaries.length > 0 ? (

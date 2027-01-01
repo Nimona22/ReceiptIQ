@@ -435,13 +435,14 @@ export function LiveReportsView({ context }: { context: LiveMerchantContext }) {
                     </tr>
                     <tr>
                       <td className="cell-primary" data-label="Income source">
-                        <span className="status-badge status-verified">
-                          <ShieldCheckIcon size={13} strokeWidth={2.1} aria-hidden="true" />
-                          <span>Provider verified</span>
+                        <span className="status-badge status-submitted">
+                          <InfoIcon size={13} strokeWidth={2.1} aria-hidden="true" />
+                          <span>Provider source</span>
                         </span>
                       </td>
                       <td data-label="Verification trust level">
-                        Confirmed by an authorized payment-provider webhook
+                        Source label only; no live provider is connected. Sandbox simulations never
+                        add income.
                       </td>
                       <td className="money" data-label="Total">
                         {formatMoneyMinor(bucket.providerIncomeMinor, bucket.currency)}
@@ -472,9 +473,9 @@ export function LiveReportsView({ context }: { context: LiveMerchantContext }) {
       <p className="helper-note helper-note-inline">
         <ShieldCheckIcon size={15} aria-hidden="true" />
         <span>
-          Totals are calculated deterministically from PostgreSQL using integer minor units.
-          Manually confirmed payments are always reported separately from provider-verified
-          payments.
+          Totals are calculated deterministically from PostgreSQL using integer minor units. Manual
+          entries and reviews are separate from provider-source records. Existing provider-source
+          records do not prove live settlement. Sandbox simulations do not add records.
         </span>
       </p>
     </AppShell>
