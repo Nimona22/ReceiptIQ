@@ -119,3 +119,28 @@ it("security gate rejects exposed private configuration, logging and unsafe work
   assert.match(workflow.stderr, /disable persisted credentials/);
   assert.match(workflow.stderr, /needs a timeout/);
 });
+
+it("staged secret scan blocks env files and hardcoded secrets while allowing placeholders", (t) => {
+  const f = fixture(t);
+  const git = (...args) => execFileSync("git", args, { cwd: f.directory, stdio: "pipe" });
+  git("init", "--quiet");
+  f.write("src/ok.ts", 'export const note = "hello";\n');
+  f.write(".env.example", "SUPABASE_SECRET_KEY=your-secret-key\n");
+  git("add", ".");
+  assert.equal(f.run("check-staged-secrets.mjs", { SKIP_GITLEAKS: "1" }).status, 0);
+
+  f.write(".env.local", "SUPABASE_SECRET_KEY=example\n");
+  git("add", "-f", ".env.local");
+  const envFail = f.run("check-staged-secrets.mjs", { SKIP_GITLEAKS: "1" });
+  assert.equal(envFail.status, 1);
+  assert.match(envFail.stderr, /blocked sensitive\/env file/);
+  git("reset", "HEAD", "--", ".env.local");
+
+  const fakeSecret = "sb_secret_" + "AbCdEfGhIjKlMnOpQrStUvWxYz";
+  f.write("src/leak.ts", `export const k = "${fakeSecret}";\n`);
+  git("add", "src/leak.ts");
+  const secretFail = f.run("check-staged-secrets.mjs", { SKIP_GITLEAKS: "1" });
+  assert.equal(secretFail.status, 1);
+  assert.match(secretFail.stderr, /Supabase secret key/);
+  assert.doesNotMatch(secretFail.stderr, new RegExp(fakeSecret));
+});

@@ -17,9 +17,20 @@
     "duplication": "jscpd src",
     "quality": "npm run format:check && npm run unused && npm run duplication && npm run test:tooling",
     "security": "node scripts/check-security.mjs",
+    "scan:secrets": "node scripts/check-staged-secrets.mjs",
     "test:tooling": "node --test \"scripts/*.test.mjs\"",
     "audit:dependencies": "npm audit --audit-level=high",
-    "test:database:concurrency": "node scripts/test-concurrency.mjs"
+    "test:database:concurrency": "node scripts/test-concurrency.mjs",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,mjs}": [
+      "eslint --max-warnings 0",
+      "prettier --check"
+    ],
+    "*.{json,yml,yaml}": [
+      "prettier --check"
+    ]
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.2",
@@ -39,8 +50,10 @@
     "c8": "12.0.0",
     "eslint": "^9.22.0",
     "eslint-config-next": "^15.2.0",
+    "husky": "^9.1.7",
     "jscpd": "5.4.4",
     "knip": "6.59.0",
+    "lint-staged": "^17.7.1",
     "prettier": "3.10.3",
     "typescript": "^5.8.2",
     "yaml": "2.9.1"
