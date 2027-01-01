@@ -301,9 +301,22 @@ export const ChevronDownIcon: IconComponent = (props) => (
   </Svg>
 );
 
+export const ChevronLeftIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="m15 18-6-6 6-6" />
+  </Svg>
+);
+
 export const ChevronRightIcon: IconComponent = (props) => (
   <Svg {...props}>
     <path d="m9 18 6-6-6-6" />
+  </Svg>
+);
+
+export const ArrowDownIcon: IconComponent = (props) => (
+  <Svg {...props}>
+    <path d="M12 5v14" />
+    <path d="m19 12-7 7-7-7" />
   </Svg>
 );
 

@@ -1,5 +1,8 @@
 ## Change
 
+Follow `CONTRIBUTING.md`. Keep credentials, real receipts,
+customer data, and private browser state out of commits and attachments.
+
 Describe the problem and resulting behavior.
 
 ## Validation

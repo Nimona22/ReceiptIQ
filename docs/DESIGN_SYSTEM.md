@@ -166,9 +166,22 @@ and pay/status panels tighten padding.
   pay-state, created banner; `slide-in` for the mobile drawer; `pulse` for
   skeletons.
 - Hover affordances: 3px arrow nudge on text links, underline on rows.
-- `prefers-reduced-motion: reduce` removes all animation, transitions, and
-  smooth scrolling.
-- No parallax, autoplay, or looping motion other than loading skeletons.
+- **Public landing Journey (`src/components/landing/`)**: an explanatory
+  three-chapter WebGL stationery scene (Verify → Organize → Understand) built
+  with Three.js, GSAP, and Lenis. Uses curved cubic Bézier camera paths,
+  staggered receipt travel with GPU morph-target paper flex, damped spring
+  turning (`mass: 1, stiffness: 100, damping: 10`), restrained fine-pointer
+  parallax, an illustrative manual-review stamp whose settled ink bakes into
+  the receipt texture, interruptible archive fanning, and interactive ledger
+  bar selection. Fixed stage/captions/chapter-nav fade out and become `inert`
+  below the Journey so `#how-it-works`, `#trust-boundary`, and `<footer>` are
+  never obstructed. Rendering pauses when settled, off-screen, or in a hidden
+  tab, and recovers studio PMREM lighting after WebGL context restoration.
+- `prefers-reduced-motion: reduce` disables Lenis smooth scrolling, removes
+  ambient/spring/stamp motion, and switches chapter navigation and state
+  updates to immediate transitions while keeping all text and controls usable.
+- No parallax, autoplay, or looping motion in merchant app workspaces other
+  than loading skeletons.
 
 ## 7. Accessibility baseline
 
@@ -194,6 +207,8 @@ and pay/status panels tighten padding.
 | `src/app/globals.css` | Tokens, reset, typography, focus, buttons, fields, validation, badges, panels, empty state, dialog, toast, skeletons, reduced-motion, forced-colors. |
 | `src/app/merchant.css` | Sidebar and mobile drawer, page heading, overview dashboard, tabs, tables, filters, request form/preview, review queue, merchant responsive rules. |
 | `src/app/account.css` | Customer pay page, pay/status states, auth layout, workspace header/cards, account responsive rules. |
+| `src/app/landing.css` | Unauthenticated landing shell: sticky forest header, workflow section, trust boundary, footer, and responsive rules. |
+| `src/components/landing/journey-experience.module.css` | Scoped CSS Module for the landing 3D Journey stage, chapters, chapter navigation, reduced-motion, and WebGL fallback. |
 
 All three are imported in `src/app/layout.tsx`. Any new component should reuse
 the tokens and primitives above instead of introducing a parallel palette.

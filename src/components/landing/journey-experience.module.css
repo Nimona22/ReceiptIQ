@@ -1,0 +1,739 @@
+.journeyRoot {
+  position: relative;
+  background: var(--forest);
+  color: var(--ivory);
+  --focus: var(--coral);
+  --journey-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --journey-sage: #c8ddd2;
+  --journey-body: #d2e0d6;
+  --journey-note: #c3d6c8;
+  isolation: isolate;
+}
+
+.storyTrack {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 2px;
+  z-index: 40;
+  background: rgb(200 221 210 / 4%);
+  pointer-events: none;
+}
+
+.storyProgress {
+  height: 100%;
+  background: var(--coral);
+  transform: scaleX(0);
+  transform-origin: left;
+  opacity: 0.8;
+}
+
+.world {
+  position: fixed;
+  inset: 0 0 0 35%;
+  z-index: 1;
+  touch-action: pan-y;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.world::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 54% 43%, rgb(134 171 133 / 15%), transparent 65%);
+  z-index: -1;
+}
+
+.world canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+.world canvas:active {
+  cursor: grabbing;
+}
+
+.worldLabel {
+  position: absolute;
+  top: 108px;
+  left: 15%;
+  right: 8%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: rgb(200 221 210 / 70%);
+  font-size: 0.6875rem;
+  pointer-events: none;
+}
+
+.worldBadge {
+  border: 1px solid rgb(200 221 210 / 18%);
+  border-radius: 20px;
+  padding: 5px 10px;
+}
+
+.worldHint {
+  position: absolute;
+  bottom: 100px;
+  left: 15%;
+  color: rgb(200 221 210 / 80%);
+  font-size: 0.75rem;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fallback {
+  display: none;
+  position: absolute;
+  inset: 20%;
+  align-content: center;
+  border: 1px solid rgb(200 221 210 / 32%);
+  border-radius: 20px;
+  padding: 28px;
+  background: rgb(10 38 31 / 72%);
+  color: var(--journey-sage);
+  font-size: 0.9375rem;
+  line-height: 1.75;
+}
+
+.world[data-renderer="unavailable"] .fallback {
+  display: grid;
+}
+
+.journeyRoot:not([data-journey-ready="true"]) .world[data-renderer="loading"] {
+  display: none;
+}
+
+.journeyRoot[data-journey-ready="fallback"] .world {
+  position: relative;
+  inset: auto;
+  min-height: 180px;
+  margin: 0 clamp(24px, 4vw, 72px);
+}
+
+.journeyRoot[data-journey-ready="fallback"] .worldLabel,
+.journeyRoot[data-journey-ready="fallback"] .worldHint {
+  display: none;
+}
+
+.journeyRoot[data-journey-ready="fallback"] .fallback {
+  position: relative;
+  inset: auto;
+}
+
+.chapter {
+  min-height: 110svh;
+  position: relative;
+  z-index: 2;
+  padding: 120px clamp(24px, 4vw, 72px) 120px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.journeyRoot[data-journey-ready="fallback"] .chapter,
+.journeyRoot:not([data-journey-ready="true"]) .chapter {
+  min-height: auto;
+  padding-block: 56px;
+  pointer-events: auto;
+}
+
+.chapterCopy {
+  width: 36%;
+  max-width: 455px;
+  pointer-events: auto;
+}
+
+.journeyRoot[data-journey-ready="fallback"] .chapterCopy,
+.journeyRoot:not([data-journey-ready="true"]) .chapterCopy {
+  width: 100%;
+  max-width: 560px;
+}
+
+.journeyRoot[data-journey-ready="true"] .chapterCopy {
+  position: fixed;
+  left: clamp(24px, 4vw, 72px);
+  top: 54%;
+  will-change: transform, opacity;
+}
+
+.journeyRoot[data-journey-ready="true"] .verifyChapter .chapterCopy > * {
+  animation: journeyCopyArrive 0.7s var(--journey-ease-out) both;
+}
+
+.journeyRoot[data-journey-ready="true"] .verifyChapter .chapterCopy > :nth-child(2) {
+  animation-delay: 0.06s;
+}
+
+.journeyRoot[data-journey-ready="true"] .verifyChapter .chapterCopy > :nth-child(3) {
+  animation-delay: 0.12s;
+}
+
+.journeyRoot[data-journey-ready="true"] .verifyChapter .chapterCopy > :nth-child(4) {
+  animation-delay: 0.18s;
+}
+
+.journeyRoot[data-journey-ready="true"] .verifyChapter .chapterCopy > :nth-child(5) {
+  animation-delay: 0.24s;
+}
+
+.journeyRoot[data-journey-ready="true"] .verifyChapter .chapterCopy > :nth-child(6) {
+  animation-delay: 0.3s;
+}
+
+@keyframes journeyCopyArrive {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.chapterIndex {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: var(--journey-sage);
+  margin: 0 0 24px;
+}
+
+.chapterIndex::before {
+  content: "";
+  width: 24px;
+  height: 1px;
+  background: var(--coral);
+  flex: none;
+}
+
+.chapterTitle,
+.chapterHeading {
+  font-family: var(--font-heading);
+  font-weight: 500;
+  line-height: 1.055;
+  letter-spacing: -0.058em;
+  margin: 0;
+  color: var(--ivory);
+  text-wrap: balance;
+}
+
+.chapterTitle {
+  font-size: clamp(3.125rem, 5.2vw, 5.25rem);
+}
+
+.chapterHeading {
+  font-size: clamp(2.875rem, 4.8vw, 4.625rem);
+}
+
+.chapterTitle span,
+.chapterHeading span {
+  display: block;
+}
+
+.description {
+  font-size: 0.9375rem;
+  line-height: 1.85;
+  color: var(--journey-body);
+  max-width: 345px;
+  margin: 24px 0;
+}
+
+.actionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  border-radius: 7px;
+  min-height: 48px;
+  padding: 12px 18px;
+  background: var(--coral);
+  color: var(--forest-deep);
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition:
+    transform 160ms var(--journey-ease-out),
+    background-color 160ms ease;
+}
+
+.action:active {
+  transform: scale(0.97);
+}
+
+.action:disabled {
+  background: rgb(200 221 210 / 22%);
+  color: var(--journey-sage);
+  cursor: not-allowed;
+  transform: none;
+}
+
+.quietAction {
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  color: var(--ivory);
+  border: 0;
+  border-bottom: 1px solid rgb(200 221 210 / 35%);
+  padding: 10px 0;
+  min-height: 44px;
+  font-size: 0.8125rem;
+  text-decoration: none;
+  transition:
+    color 160ms ease,
+    border-color 160ms ease;
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.75rem;
+  line-height: 1.7;
+  color: var(--journey-note);
+  max-width: 320px;
+  margin: 20px 0 0;
+}
+
+.note svg {
+  margin-top: 3px;
+}
+
+.chapterCount {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 24px 0 0;
+}
+
+.chapterCount strong {
+  font-family: var(--font-heading);
+  font-weight: 500;
+  font-size: 2.75rem;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.chapterCount span {
+  font-size: 0.8125rem;
+  color: var(--journey-sage);
+}
+
+.income {
+  font-family: var(--font-heading);
+  font-weight: 500;
+  font-size: clamp(2.625rem, 4.6vw, 4.25rem);
+  letter-spacing: -0.055em;
+  margin: 20px 0 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ivory);
+}
+
+.income small {
+  display: inline;
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-size: 0.8125rem;
+  letter-spacing: 0;
+  margin-right: 10px;
+  color: var(--journey-sage);
+}
+
+.incomeCaption {
+  font-size: 0.75rem;
+  color: var(--journey-sage);
+  margin: 0;
+}
+
+.recordPicks {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+  max-width: 340px;
+}
+
+.recordPicks button {
+  background: rgb(255 255 255 / 3%);
+  color: var(--ivory);
+  border: 1px solid rgb(200 221 210 / 26%);
+  border-radius: 6px;
+  min-height: 44px;
+  flex: 1;
+  padding: 10px 12px;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  transition:
+    transform 160ms var(--journey-ease-out),
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.recordPicks button:active {
+  transform: scale(0.97);
+}
+
+.recordPicks button[aria-pressed="true"] {
+  border-color: var(--coral);
+  background: rgb(255 128 104 / 12%);
+}
+
+.recordDetail {
+  min-height: 44px;
+  margin-top: 12px;
+  font-size: 0.8125rem;
+  line-height: 1.75;
+  color: var(--journey-sage);
+  max-width: 340px;
+}
+
+.chapterNav {
+  position: fixed;
+  left: clamp(24px, 4vw, 72px);
+  right: clamp(24px, 4vw, 72px);
+  bottom: 20px;
+  z-index: 12;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+  pointer-events: none;
+}
+
+.journeyRoot[data-journey-ready="fallback"] .chapterNav,
+.journeyRoot:not([data-journey-ready="true"]) .chapterNav {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  padding: 0 clamp(24px, 4vw, 72px) 32px;
+}
+
+.chapterTabs {
+  display: flex;
+  gap: 28px;
+  pointer-events: auto;
+}
+
+.chapterTabs button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0 10px;
+  background: none;
+  color: rgb(200 221 210 / 64%);
+  border: 0;
+  border-top: 1px solid rgb(200 221 210 / 22%);
+  min-height: 48px;
+  min-width: 88px;
+  text-align: left;
+  font-size: 0.8125rem;
+  position: relative;
+  transition: color 160ms ease;
+}
+
+.chapterTabs button[aria-pressed="true"] {
+  color: var(--ivory);
+}
+
+.chapterTabs button::before {
+  content: "";
+  position: absolute;
+  inset: -1px 0 auto;
+  height: 2px;
+  background: var(--coral);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 250ms var(--journey-ease-out);
+}
+
+.chapterTabs button[aria-pressed="true"]::before {
+  transform: scaleX(1);
+}
+
+.chapterTabIndex {
+  font-size: 0.6875rem;
+  color: var(--journey-sage);
+}
+
+.navRight {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.scrollLabel {
+  font-size: 0.75rem;
+  color: var(--journey-sage);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.turnControls {
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.turnControls button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgb(200 221 210 / 24%);
+  border-radius: 50%;
+  background: rgb(16 61 48 / 82%);
+  color: var(--ivory);
+  transition:
+    transform 160ms var(--journey-ease-out),
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.turnControls button:active {
+  transform: scale(0.95);
+  background: rgb(200 221 210 / 12%);
+}
+
+.turnControls button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .action:hover:not(:disabled) {
+    background: var(--coral-light);
+  }
+  .quietAction:hover,
+  .chapterTabs button:hover {
+    color: var(--ivory);
+  }
+  .turnControls button:hover:not(:disabled) {
+    border-color: var(--ivory);
+    background: rgb(200 221 210 / 8%);
+  }
+}
+
+@media (max-width: 1100px) {
+  .chapterCopy {
+    width: 39%;
+  }
+  .chapterTitle {
+    font-size: 3.75rem;
+  }
+  .chapterHeading {
+    font-size: 3.375rem;
+  }
+  .description {
+    font-size: 0.875rem;
+  }
+  .world {
+    left: 36%;
+  }
+  .chapterTabs {
+    gap: 20px;
+  }
+  .worldLabel {
+    left: 8%;
+  }
+}
+
+@media (max-width: 760px) {
+  .world {
+    inset: 42% 0 76px;
+  }
+  .worldLabel {
+    top: 4px;
+    left: 24px;
+    right: 24px;
+    font-size: 0.625rem;
+  }
+  .worldBadge {
+    padding: 4px 8px;
+  }
+  .worldHint {
+    bottom: 8px;
+    left: 24px;
+    font-size: 0.6875rem;
+  }
+  .chapter {
+    min-height: 110svh;
+    padding: 96px 24px calc(62svh + 36px);
+    align-items: flex-start;
+  }
+  .chapterCopy {
+    width: 100%;
+    max-width: 530px;
+  }
+  .journeyRoot[data-journey-ready="true"] .chapterCopy {
+    top: 92px;
+    left: 24px;
+    width: calc(100% - 48px);
+  }
+  .chapterIndex {
+    font-size: 0.6875rem;
+    margin-bottom: 12px;
+  }
+  .chapterTitle,
+  .chapterHeading {
+    font-size: clamp(2.25rem, 9.4vw, 3.75rem);
+    line-height: 1.06;
+  }
+  .chapterTitle span,
+  .chapterHeading span {
+    display: inline;
+  }
+  .description {
+    font-size: 0.8125rem;
+    line-height: 1.65;
+    max-width: 370px;
+    margin: 14px 0;
+  }
+  .action {
+    font-size: 0.8125rem;
+    min-height: 44px;
+    padding: 10px 14px;
+  }
+  .quietAction {
+    font-size: 0.75rem;
+    padding: 8px 0;
+  }
+  .note {
+    display: none;
+  }
+  .chapterCount {
+    margin-top: 10px;
+    gap: 8px;
+  }
+  .chapterCount strong {
+    font-size: 1.875rem;
+  }
+  .chapterCount span {
+    font-size: 0.75rem;
+  }
+  .income {
+    font-size: 2.375rem;
+    margin: 10px 0 4px;
+  }
+  .incomeCaption {
+    font-size: 0.6875rem;
+  }
+  .recordPicks {
+    margin-top: 10px;
+    gap: 6px;
+  }
+  .recordPicks button {
+    font-size: 0.75rem;
+    min-height: 44px;
+    padding: 8px 6px;
+  }
+  .recordDetail {
+    font-size: 0.75rem;
+    margin-top: 6px;
+    min-height: 20px;
+  }
+  .chapterNav {
+    left: 20px;
+    right: 20px;
+    bottom: 12px;
+    gap: 12px;
+    align-items: center;
+  }
+  .chapterTabs {
+    gap: 14px;
+  }
+  .chapterTabs button {
+    font-size: 0.75rem;
+    min-width: 0;
+    padding: 10px 0;
+    gap: 6px;
+  }
+  .chapterTabIndex {
+    display: none;
+  }
+  .turnControls {
+    gap: 6px;
+  }
+  .turnControls button {
+    width: 44px;
+    height: 44px;
+  }
+  .scrollLabel {
+    display: none;
+  }
+  .fallback {
+    inset: 12% 8%;
+    font-size: 0.8125rem;
+    padding: 20px;
+  }
+}
+
+@media (max-width: 380px) {
+  .chapter {
+    padding-inline: 16px;
+  }
+  .journeyRoot[data-journey-ready="true"] .chapterCopy {
+    left: 16px;
+    width: calc(100% - 32px);
+  }
+  .chapterTitle,
+  .chapterHeading {
+    font-size: 2rem;
+  }
+  .description {
+    font-size: 0.75rem;
+  }
+  .actionRow {
+    gap: 8px 12px;
+  }
+  .recordDetail {
+    font-size: 0.6875rem;
+  }
+  .worldLabel {
+    left: 16px;
+    right: 16px;
+  }
+  .worldHint {
+    left: 16px;
+  }
+  .chapterNav {
+    left: 16px;
+    right: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journeyRoot * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .world {
+    display: none;
+  }
+  .action,
+  .recordPicks button,
+  .turnControls button {
+    border: 1px solid ButtonText;
+  }
+  .chapterTabs button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+}
