@@ -1,0 +1,4 @@
+npm run scan:secrets
+npm run security
+npx lint-staged
+npm run typecheck

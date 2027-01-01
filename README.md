@@ -8,14 +8,16 @@ ReceiptIQ is a receipt and transaction management platform for individuals and s
 
 ## What's implemented
 
-### Account and merchant workspace (Supabase, Phase 1A)
+### Account, merchant workspace, payments, receipts, and transactions (Supabase)
 - Email/password sign-up, sign-in, sign-out and email-confirmation callback using cookie-based Supabase SSR sessions.
 - Session refresh in Next.js middleware and a protected `/workspace` area.
 - Self-service profile (display name only; account role is not client-writable, so users cannot promote themselves to `merchant` or `admin`).
 - Merchant workspace onboarding and updates. Ownership (`owner_user_id`) is derived server-side from the verified account and enforced by RLS; onboarding handles duplicate submissions.
-- Real-PostgreSQL tested RLS policies for profiles and merchants. Financial tables remain closed to client roles in this phase.
+- Payment requests, customer submissions (with optional private evidence upload and `Idempotency-Key` retries), and manual merchant review queue (`manually_confirmed` vs provider `verified`) backed by atomic RPCs and `audit_events`.
+- Private receipt archive (`/receipts`) with optional server-only AI field suggestions (`needs_review`, never auto-confirmed), manual confirmation/editing, and deterministic integer minor-unit transactions ledger (`/transactions`).
+- Real-PostgreSQL tested RLS policies and RPC invariants via PGlite.
 
-### Browser demo (existing, unchanged storage)
+### Browser demo (fallback when Supabase is not configured)
 - Merchant dashboard with sample payment activity.
 - Create ETB payment requests with expiry.
 - Customer-facing payment request page.
@@ -31,10 +33,13 @@ See [docs/DEMO_MODE.md](docs/DEMO_MODE.md) for the demo workflow and limitations
 
 ## Current limitations
 
-- Payment requests, customer submissions, review queue records and demo income are still stored only in browser localStorage. They are not shared between devices or users and are not protected by Supabase authentication or RLS yet.
-- Financial tables (`payment_requests`, `payment_submissions`, `receipts`, `transactions`, `audit_events`) intentionally have no client policies or privileges in Phase 1A. Their workflows and policies belong to later phases.
+- When Supabase is not configured, payment requests, customer submissions, review queue records and demo income stay in browser localStorage only (not shared between devices or protected by Supabase auth/RLS).
+- Private evidence/receipt storage signed URLs require `SUPABASE_SECRET_KEY` (server-only). Optional AI receipt suggestions require `AI_BASE_URL`, `AI_API_KEY`, and `AI_MODEL` (server-only); the app degrades safely to manual entry without them.
 - No bank/payment-provider integration is connected.
 - No automatic payment verification is performed.
+- `POST /api/webhooks/sandbox` is a non-mutating simulation. It validates a sandbox signature and payload, returns `simulationOnly: true` and `recordsChanged: false`, and never verifies payments or creates financial/audit records. It needs only the server-side `PAYMENT_PROVIDER_WEBHOOK_SECRET`, not a Supabase service-role key. See the [API contract](docs/API_CONTRACT.md#sandbox-webhook-simulation) and [database privilege policy](docs/SECURITY.md#historical-provider-rpc-and-existing-records).
+- Additive migration `0009_lock_down_provider_verification.sql` disables application-role access to the historical provider-verification RPC and its event table, including access by `service_role`. A future genuine provider integration requires a separately reviewed, explicitly authorized privilege grant. Existing databases retain their previous grants until 0009 is applied through an approved deployment.
+- Follow-up migration `20270101123309_service_role_least_privilege.sql` removes service-role access to all eight application tables and seven workflow functions, and removes automatic grants on future `postgres`-created public objects, including global `PUBLIC` function execution. Storage permissions and intended `anon`/`authenticated` workflows remain intact. See the [service-role privilege policy](docs/SECURITY.md#service-role-application-privileges). Hosted grants change only through a separately authorized migration rollout.
 - Do not enter real customer or banking information.
 
 The demo is intended to validate the merchant workflow and support a university presentation, not to process real payments.
@@ -51,6 +56,7 @@ Read [AGENTS.md](AGENTS.md) and these documents before implementing changes:
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 - [Open questions](docs/OPEN_QUESTIONS.md)
 - [Demo script](docs/DEMO_SCRIPT.md)
+- [Design system](docs/DESIGN_SYSTEM.md) — palette, typography, components, status labels, accessibility baseline.
 
 ## Run locally
 
@@ -62,7 +68,10 @@ Requirements: Node.js 22 LTS and npm.
    - `NEXT_PUBLIC_SUPABASE_URL` — your Supabase project URL.
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — the **publishable** key only. Never put a secret or service-role key in a `NEXT_PUBLIC_` variable.
    - `NEXT_PUBLIC_APP_URL` — e.g. `http://localhost:3000`; used to build email-confirmation redirects.
-4. Apply migrations in a disposable/local Supabase project, in order: `supabase/migrations/0001_initial_schema.sql`, then `supabase/migrations/0002_auth_workspace_foundation.sql`. Do not apply to a production database and do not edit the committed `0001` migration.
+   - **Optional server-only env vars** (never prefix with `NEXT_PUBLIC_`):
+     - `SUPABASE_SECRET_KEY` — enables signed upload/view URLs for private `payment-evidence` and `receipt-uploads` buckets.
+     - `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` — enables optional, unconfirmed AI receipt field suggestions (`POST /api/receipts/[id]/extract`).
+4. Apply migrations in a disposable/local Supabase project, in filename order: `supabase/migrations/0001_initial_schema.sql` through `supabase/migrations/20270101123309_service_role_least_privilege.sql`. Do not apply directly to a production database without review, and do not edit committed migrations.
 5. Configure Supabase Auth URL settings:
    - **Site URL:** `http://localhost:3000` (or your deployed URL).
    - **Redirect URLs:** add `http://localhost:3000/auth/callback` (and the deployed equivalent, e.g. `https://your-app.example/auth/callback`).
@@ -80,7 +89,12 @@ Run:
 - `npm run lint`
 - `npm run build`
 
-The PGlite tests exercise migrations `0001` and `0002` with actual RLS and table privileges. They are not a substitute for also applying and checking migrations in a disposable Supabase project before deployment, especially because Supabase's managed `auth` schema and grants are simulated locally.
+The PGlite tests apply all SQL migrations in filename order and exercise PostgreSQL RLS with simulated Supabase roles and Auth. See [Continuous integration](docs/CI.md) for the additional checks against a disposable local Supabase stack, required GitHub checks and dependency updates.
+
+Phase 1.5 also adds coverage, formatting, maintainability and security policy gates.
+Run npm run test:coverage, npm run quality, npm run security and
+npm run audit:dependencies. See the CI documentation for coverage scope, initial
+thresholds and disposable PostgreSQL concurrency testing.
 
 ## Security principles
 

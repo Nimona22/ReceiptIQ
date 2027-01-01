@@ -10,7 +10,7 @@ import {
 } from "./constants";
 
 export const emailSchema = z
-  .string({ required_error: "Enter your email address." })
+  .string({ error: "Enter your email address." })
   .trim()
   .toLowerCase()
   .min(1, "Enter your email address.")
@@ -18,7 +18,7 @@ export const emailSchema = z
   .email("Enter a valid email address.");
 
 export const passwordSchema = z
-  .string({ required_error: "Enter a password." })
+  .string({ error: "Enter a password." })
   .min(PASSWORD_MIN_LENGTH, `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`)
   .max(PASSWORD_MAX_LENGTH, `Password must be ${PASSWORD_MAX_LENGTH} characters or fewer.`);
 
@@ -26,13 +26,13 @@ export const signUpSchema = z
   .object({
     email: emailSchema,
     password: passwordSchema,
-    confirmPassword: z.string({ required_error: "Confirm your password." }),
+    confirmPassword: z.string({ error: "Confirm your password." }),
   })
   .strict()
   .superRefine((value, ctx) => {
     if (value.password !== value.confirmPassword) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["confirmPassword"],
         message: "Passwords do not match.",
       });
@@ -43,7 +43,7 @@ export const signInSchema = z
   .object({
     email: emailSchema,
     password: z
-      .string({ required_error: "Enter your password." })
+      .string({ error: "Enter your password." })
       .min(1, "Enter your password.")
       .max(PASSWORD_MAX_LENGTH, "Password is too long."),
   })
@@ -55,13 +55,31 @@ export const resendConfirmationSchema = z
   })
   .strict();
 
+export const otpTokenSchema = z
+  .string({ error: "Enter the 6-digit confirmation code." })
+  .trim()
+  .regex(/^\d{6}$/, "Enter the 6-digit confirmation code.");
+
+export const otpTypeSchema = z.enum(["signup", "email"]);
+
+export const verifyEmailOtpSchema = z
+  .object({
+    email: emailSchema,
+    token: otpTokenSchema,
+    type: otpTypeSchema.default("signup"),
+  })
+  .strict();
+
 export const profileInputSchema = z
   .object({
     displayName: z
-      .string({ required_error: "Enter a display name." })
+      .string({ error: "Enter a display name." })
       .trim()
       .min(1, "Enter a display name.")
-      .max(PROFILE_NAME_MAX_LENGTH, `Display name must be ${PROFILE_NAME_MAX_LENGTH} characters or fewer.`),
+      .max(
+        PROFILE_NAME_MAX_LENGTH,
+        `Display name must be ${PROFILE_NAME_MAX_LENGTH} characters or fewer.`,
+      ),
   })
   .strict();
 
@@ -75,15 +93,24 @@ function optionalBusinessType(value: unknown): unknown {
 export const merchantInputSchema = z
   .object({
     displayName: z
-      .string({ required_error: "Enter a workspace name." })
+      .string({ error: "Enter a workspace name." })
       .trim()
-      .min(MERCHANT_NAME_MIN_LENGTH, `Workspace name must be at least ${MERCHANT_NAME_MIN_LENGTH} characters.`)
-      .max(MERCHANT_NAME_MAX_LENGTH, `Workspace name must be ${MERCHANT_NAME_MAX_LENGTH} characters or fewer.`),
+      .min(
+        MERCHANT_NAME_MIN_LENGTH,
+        `Workspace name must be at least ${MERCHANT_NAME_MIN_LENGTH} characters.`,
+      )
+      .max(
+        MERCHANT_NAME_MAX_LENGTH,
+        `Workspace name must be ${MERCHANT_NAME_MAX_LENGTH} characters or fewer.`,
+      ),
     businessType: z.preprocess(
       optionalBusinessType,
       z
         .string()
-        .max(BUSINESS_TYPE_MAX_LENGTH, `Business type must be ${BUSINESS_TYPE_MAX_LENGTH} characters or fewer.`)
+        .max(
+          BUSINESS_TYPE_MAX_LENGTH,
+          `Business type must be ${BUSINESS_TYPE_MAX_LENGTH} characters or fewer.`,
+        )
         .nullable(),
     ),
   })

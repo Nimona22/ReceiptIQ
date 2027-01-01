@@ -1,0 +1,23 @@
+{
+  "all": true,
+  "src": ["src/lib"],
+  "include": ["src/lib/**/*.ts"],
+  "exclude": [
+    "src/lib/supabase/database.types.ts",
+    "src/lib/supabase/browser.ts",
+    "src/lib/supabase/server.ts",
+    "src/lib/supabase/middleware.ts",
+    "src/lib/auth/server-helpers.ts",
+    "src/lib/payments/http.ts",
+    "src/lib/payments/server-page.ts",
+    "src/lib/demo-store.ts",
+    "src/lib/use-demo-store.ts"
+  ],
+  "exclude-after-remap": true,
+  "reporter": ["text", "html", "lcov", "json", "json-summary"],
+  "check-coverage": true,
+  "lines": 90,
+  "statements": 90,
+  "functions": 85,
+  "branches": 70
+}

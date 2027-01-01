@@ -14,10 +14,13 @@ function assertPublishableKey(key: string) {
   // Legacy anon keys are JWTs. Reject a service_role JWT if one was configured
   // by mistake instead of a publishable/anon key.
   const parts = key.split(".");
-  if (parts.length === 3 && typeof atob === "function") {
+  if (parts.length === 3 && parts[1] && typeof atob === "function") {
     try {
       const normalized = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-      const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), "=");
+      const padded = normalized.padEnd(
+        normalized.length + ((4 - (normalized.length % 4)) % 4),
+        "=",
+      );
       const bytes = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
       const payload = JSON.parse(new TextDecoder().decode(bytes)) as { role?: unknown };
       if (payload.role === "service_role") {

@@ -2,6 +2,15 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthLayout } from "@/components/auth/auth-layout";
 import { SupabaseSetupNotice } from "@/components/auth/supabase-setup-notice";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  BuildingIcon,
+  CircleAlertIcon,
+  InfoIcon,
+  ReceiptTextIcon,
+  UserIcon,
+} from "@/components/icons";
 import { MerchantForm } from "@/components/workspace/merchant-form";
 import { ProfileForm } from "@/components/workspace/profile-form";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
@@ -15,11 +24,15 @@ export const dynamic = "force-dynamic";
 export default async function WorkspacePage() {
   if (!isSupabaseConfigured()) {
     return (
-      <AuthLayout title="Account workspace" description="This area requires Supabase authentication configuration.">
+      <AuthLayout
+        title="Account workspace"
+        description="This area requires Supabase authentication configuration."
+      >
         <SupabaseSetupNotice />
         <p className="auth-back">
-          <Link className="text-link" href="/">
-            ← Back to browser demo
+          <Link className="text-link auth-back-link" href="/">
+            <ArrowLeftIcon size={15} />
+            Back to browser demo
           </Link>
         </p>
       </AuthLayout>
@@ -40,34 +53,38 @@ export default async function WorkspacePage() {
   return (
     <WorkspaceShell email={identity.email}>
       <div className="workspace-heading">
-        <p className="eyebrow">AUTHENTICATED AREA</p>
-        <h1>Account &amp; merchant workspace</h1>
-        <p className="page-description">
-          Manage your account profile and merchant workspace ownership. This area is authenticated with Supabase.
-        </p>
+        <h1>Account &amp; workspace</h1>
+        <p className="page-description">Manage your personal profile and merchant details.</p>
       </div>
 
-      <div className="demo-notice">
-        <span className="notice-icon">i</span>
+      <div className="prototype-notice" role="note">
+        <InfoIcon size={16} />
         <p>
-          <strong>Demo workflow is separate:</strong> payment requests, customer submissions and the review queue still
-          use demo data stored in this browser only. Signing in does not persist or move demo data into Supabase yet.
+          Payment requests, submissions, and manual reviews are saved to your merchant workspace.
+          Automatic bank verification is unavailable. Only an authorized payment provider can verify
+          a payment.
         </p>
       </div>
 
       {!workspace.ok ? (
         <section className="panel">
-          <div className="empty-state" role="alert">
+          <div className="empty-state empty-state-danger" role="alert">
+            <span className="empty-state-icon" aria-hidden="true">
+              <CircleAlertIcon size={22} />
+            </span>
             <strong>We couldn&apos;t load your workspace</strong>
             <p>{workspace.message}</p>
           </div>
         </section>
       ) : (
         <div className="workspace-grid">
-          <section className="panel workspace-card">
-            <div className="panel-heading">
+          <section className="panel workspace-card" aria-labelledby="profile-card-title">
+            <div className="panel-heading workspace-card-heading">
+              <span className="workspace-card-icon" aria-hidden="true">
+                <UserIcon size={18} />
+              </span>
               <div>
-                <h2>Profile</h2>
+                <h2 id="profile-card-title">Profile</h2>
                 <p>Your profile is visible only to your account.</p>
               </div>
             </div>
@@ -97,25 +114,38 @@ export default async function WorkspacePage() {
               ) : (
                 <>
                   <p className="helper-note">
-                    Create your profile to continue. Your account role starts as <strong>customer</strong> and is not
-                    editable from the browser. Merchant access comes from owning a merchant workspace row.
+                    Your profile starts with the customer role. Create a workspace to manage a
+                    store.
                   </p>
-                  <ProfileForm key="profile-create" defaultDisplayName="" submitLabel="Create profile" />
+                  <ProfileForm
+                    key="profile-create"
+                    defaultDisplayName=""
+                    submitLabel="Create profile"
+                  />
                 </>
               )}
             </div>
           </section>
 
-          <section className="panel workspace-card">
-            <div className="panel-heading">
+          <section className="panel workspace-card" aria-labelledby="merchant-card-title">
+            <div className="panel-heading workspace-card-heading">
+              <span className="workspace-card-icon" aria-hidden="true">
+                <BuildingIcon size={18} />
+              </span>
               <div>
-                <h2>Merchant workspace</h2>
-                <p>Ownership is tied to your authenticated account on the server.</p>
+                <h2 id="merchant-card-title">Merchant workspace</h2>
+                <p>
+                  {merchant
+                    ? "This account owns the workspace."
+                    : "Set up your store to manage payment requests."}
+                </p>
               </div>
             </div>
             <div className="workspace-card-body">
               {!profile ? (
-                <p className="helper-note">Create your profile first, then you can set up your merchant workspace.</p>
+                <p className="helper-note">
+                  Create your profile first, then you can set up your merchant workspace.
+                </p>
               ) : merchant ? (
                 <>
                   <dl className="workspace-details">
@@ -142,10 +172,7 @@ export default async function WorkspacePage() {
                 </>
               ) : (
                 <>
-                  <p className="helper-note">
-                    Set up your merchant workspace. The owner is derived from your authenticated session on the server
-                    and cannot be assigned to another user. One workspace per account is supported in this phase.
-                  </p>
+                  <p className="helper-note">You can own one workspace with this account.</p>
                   <MerchantForm
                     key="merchant-create"
                     mode="create"
@@ -160,22 +187,48 @@ export default async function WorkspacePage() {
         </div>
       )}
 
-      <section className="panel workspace-demo-panel">
-        <div>
-          <h2>Browser demo</h2>
-          <p className="helper-note">
-            The existing payment-request and review workflow is still a localStorage demo and does not load records
-            from your merchant workspace.
-          </p>
+      <section className="panel workspace-demo-panel" aria-labelledby="workspace-next-title">
+        <div className="workspace-demo-copy">
+          <span className="workspace-card-icon" aria-hidden="true">
+            <ReceiptTextIcon size={18} />
+          </span>
+          <div>
+            <h2 id="workspace-next-title">
+              {merchant ? "Open merchant workspace" : "Complete workspace setup"}
+            </h2>
+            <p className="helper-note">
+              {merchant
+                ? "Create payment requests, review submitted references manually, and track recorded income."
+                : "Create your profile and merchant workspace above to unlock payment requests, manual review, and transaction summaries."}
+            </p>
+          </div>
         </div>
-        <div className="workspace-demo-actions">
-          <Link className="button button-secondary" href="/">
-            Open browser demo
-          </Link>
-          <Link className="button button-secondary" href="/requests/new">
-            New demo request
-          </Link>
-        </div>
+        {merchant ? (
+          <div className="workspace-demo-actions">
+            <Link className="button button-secondary" href="/requests">
+              Requests
+            </Link>
+            <Link className="button button-secondary" href="/review">
+              Review queue
+            </Link>
+            <Link className="button button-secondary" href="/transactions">
+              Transactions
+            </Link>
+            <Link className="button button-secondary" href="/receipts">
+              Receipts
+            </Link>
+            <Link className="button button-secondary" href="/reports">
+              Reports
+            </Link>
+            <Link className="button button-secondary" href="/requests/new">
+              New request
+            </Link>
+            <Link className="button button-forest" href="/">
+              Go to dashboard
+              <ArrowRightIcon size={16} />
+            </Link>
+          </div>
+        ) : null}
       </section>
     </WorkspaceShell>
   );

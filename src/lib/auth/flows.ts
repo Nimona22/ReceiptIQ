@@ -4,8 +4,15 @@ import {
   mapSignInError,
   mapSignOutError,
   mapSignUpError,
+  mapVerifyOtpError,
 } from "./errors";
-import { emailSchema, firstIssueMessage, signInSchema, signUpSchema } from "./validation";
+import {
+  emailSchema,
+  firstIssueMessage,
+  signInSchema,
+  signUpSchema,
+  verifyEmailOtpSchema,
+} from "./validation";
 
 export type AuthClient = Pick<SupabaseClient, "auth">;
 
@@ -20,17 +27,16 @@ export type SignUpOutcome =
   | { status: "confirmation_required"; email: string }
   | { status: "error"; message: string };
 
-export type SignInOutcome =
-  | { status: "signed_in" }
-  | { status: "error"; message: string };
+export type SignInOutcome = { status: "signed_in" } | { status: "error"; message: string };
 
-export type SignOutOutcome =
-  | { status: "signed_out" }
-  | { status: "error"; message: string };
+export type SignOutOutcome = { status: "signed_out" } | { status: "error"; message: string };
 
 export type ResendOutcome =
-  | { status: "sent"; message: string }
-  | { status: "error"; message: string };
+  { status: "sent"; message: string } | { status: "error"; message: string };
+
+export type VerifyOtpType = "signup" | "email";
+
+export type VerifyOtpOutcome = { status: "verified" } | { status: "error"; message: string };
 
 /**
  * Verify identity server-side from the session JWT claims. Never falls back to
@@ -91,7 +97,10 @@ export async function signUpWithPassword(
 
     return { status: "error", message: "We couldn't create your account. Please try again." };
   } catch {
-    return { status: "error", message: "We couldn't create your account right now. Please try again." };
+    return {
+      status: "error",
+      message: "We couldn't create your account right now. Please try again.",
+    };
   }
 }
 
@@ -159,6 +168,44 @@ export async function resendConfirmationEmail(
       message: "If that address needs confirmation, a new confirmation link has been sent.",
     };
   } catch {
-    return { status: "error", message: "We couldn't resend the email right now. Please try again." };
+    return {
+      status: "error",
+      message: "We couldn't resend the email right now. Please try again.",
+    };
+  }
+}
+
+export async function verifyEmailOtp(
+  client: AuthClient,
+  input: { email: unknown; token: unknown; type?: unknown },
+): Promise<VerifyOtpOutcome> {
+  const parsed = verifyEmailOtpSchema.safeParse({
+    email: input.email,
+    token: input.token,
+    type: input.type ?? "signup",
+  });
+  if (!parsed.success) {
+    return { status: "error", message: firstIssueMessage(parsed.error) };
+  }
+
+  try {
+    const { data, error } = await client.auth.verifyOtp({
+      email: parsed.data.email,
+      token: parsed.data.token,
+      type: parsed.data.type,
+    });
+
+    if (error) {
+      return { status: "error", message: mapVerifyOtpError(error) };
+    }
+    if (!data.session && !data.user) {
+      return { status: "error", message: mapVerifyOtpError(null) };
+    }
+    return { status: "verified" };
+  } catch {
+    return {
+      status: "error",
+      message: "We couldn't verify your code right now. Please try again.",
+    };
   }
 }

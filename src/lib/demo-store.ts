@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  type DemoStore,
-  formatETBMinor,
-  makeId,
-} from "@/lib/demo-domain";
+import { type DemoStore, formatETBMinor, makeId } from "@/lib/demo-domain";
 
 export {
   type DemoStore,

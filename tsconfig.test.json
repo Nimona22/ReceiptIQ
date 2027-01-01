@@ -5,11 +5,12 @@
     "module": "Node16",
     "moduleResolution": "Node16",
     "strict": true,
+    "sourceMap": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "outDir": ".test-dist",
     "rootDir": "."
   },
-  "include": ["src/lib/demo-domain.ts", "tests/**/*.ts"]
+  "include": ["src/lib/demo-domain.ts", "src/lib/supabase/config.ts", "tests/**/*.ts"]
 }

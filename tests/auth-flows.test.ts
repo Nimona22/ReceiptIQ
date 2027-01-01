@@ -8,10 +8,12 @@ import {
   signInWithPassword,
   signOutAuth,
   signUpWithPassword,
+  verifyEmailOtp,
   type AuthClient,
 } from "../src/lib/auth/flows";
 import { decideRouteAccess, sanitizeNextPath } from "../src/lib/auth/routing";
 import { buildEmailRedirectTo, normalizeAppUrl } from "../src/lib/auth/urls";
+import { verifyEmailOtpSchema } from "../src/lib/auth/validation";
 
 type AuthErrorStub = { message: string; code?: string; status?: number };
 type SignUpResponse = {
@@ -19,6 +21,10 @@ type SignUpResponse = {
   error: AuthErrorStub | null;
 };
 type SignInResponse = {
+  data: { user: { id: string } | null; session: { access_token: string } | null };
+  error: AuthErrorStub | null;
+};
+type VerifyOtpResponse = {
   data: { user: { id: string } | null; session: { access_token: string } | null };
   error: AuthErrorStub | null;
 };
@@ -32,6 +38,7 @@ type FakeOverrides = {
   signIn?: (args: unknown) => Promise<SignInResponse>;
   signOut?: () => Promise<{ error: AuthErrorStub | null }>;
   resend?: (args: unknown) => Promise<{ error: AuthErrorStub | null }>;
+  verifyOtp?: (args: unknown) => Promise<VerifyOtpResponse>;
   getClaims?: () => Promise<ClaimsResponse>;
 };
 
@@ -41,6 +48,7 @@ function createFakeAuthClient(overrides: FakeOverrides = {}) {
     signIn: [] as unknown[],
     signOut: 0,
     resend: [] as unknown[],
+    verifyOtp: [] as unknown[],
     getClaims: 0,
   };
 
@@ -65,6 +73,12 @@ function createFakeAuthClient(overrides: FakeOverrides = {}) {
       calls.resend.push(args);
       return overrides.resend ? overrides.resend(args) : { error: null };
     },
+    verifyOtp: async (args: unknown) => {
+      calls.verifyOtp.push(args);
+      return overrides.verifyOtp
+        ? overrides.verifyOtp(args)
+        : { data: { user: null, session: null }, error: null };
+    },
     getClaims: async () => {
       calls.getClaims += 1;
       return overrides.getClaims ? overrides.getClaims() : { data: { claims: null }, error: null };
@@ -86,7 +100,11 @@ describe("ReceiptIQ auth flows", () => {
 
     const result = await signUpWithPassword(
       client,
-      { email: "  NewUser@Example.com ", password: "correct horse", confirmPassword: "correct horse" },
+      {
+        email: "  NewUser@Example.com ",
+        password: "correct horse",
+        confirmPassword: "correct horse",
+      },
       { emailRedirectTo: "http://localhost:3000/auth/callback?next=%2Fworkspace" },
     );
 
@@ -98,7 +116,10 @@ describe("ReceiptIQ auth flows", () => {
       options: { emailRedirectTo: string };
     };
     assert.equal(args.email, "newuser@example.com");
-    assert.equal(args.options.emailRedirectTo, "http://localhost:3000/auth/callback?next=%2Fworkspace");
+    assert.equal(
+      args.options.emailRedirectTo,
+      "http://localhost:3000/auth/callback?next=%2Fworkspace",
+    );
   });
 
   it("sign-up succeeds immediately when email confirmation is disabled", async () => {
@@ -151,7 +172,11 @@ describe("ReceiptIQ auth flows", () => {
     const rateLimited = createFakeAuthClient({
       signUp: async () => ({
         data: { user: null, session: null },
-        error: { message: "email rate limit exceeded", code: "over_email_send_rate_limit", status: 429 },
+        error: {
+          message: "email rate limit exceeded",
+          code: "over_email_send_rate_limit",
+          status: 429,
+        },
       }),
     });
     const rateResult = await signUpWithPassword(
@@ -161,7 +186,10 @@ describe("ReceiptIQ auth flows", () => {
     );
     assert.equal(rateResult.status, "error");
     assert.match(rateResult.status === "error" ? rateResult.message : "", /too many attempts/i);
-    assert.doesNotMatch(rateResult.status === "error" ? rateResult.message : "", /rate limit exceeded/i);
+    assert.doesNotMatch(
+      rateResult.status === "error" ? rateResult.message : "",
+      /rate limit exceeded/i,
+    );
 
     const existing = createFakeAuthClient({
       signUp: async () => ({
@@ -175,8 +203,14 @@ describe("ReceiptIQ auth flows", () => {
       { emailRedirectTo: "http://localhost:3000/auth/callback" },
     );
     assert.equal(existingResult.status, "error");
-    assert.match(existingResult.status === "error" ? existingResult.message : "", /may already exist/i);
-    assert.doesNotMatch(existingResult.status === "error" ? existingResult.message : "", /User already registered/i);
+    assert.match(
+      existingResult.status === "error" ? existingResult.message : "",
+      /may already exist/i,
+    );
+    assert.doesNotMatch(
+      existingResult.status === "error" ? existingResult.message : "",
+      /User already registered/i,
+    );
   });
 
   it("sign-in succeeds, normalizes email, and rejects invalid credentials with a generic message", async () => {
@@ -200,7 +234,10 @@ describe("ReceiptIQ auth flows", () => {
         error: { message: "Invalid login credentials", code: "invalid_credentials", status: 400 },
       }),
     });
-    const bad = await signInWithPassword(failure.client, { email: "user@example.com", password: "wrong" });
+    const bad = await signInWithPassword(failure.client, {
+      email: "user@example.com",
+      password: "wrong",
+    });
     assert.deepEqual(bad, { status: "error", message: "Email or password is incorrect." });
 
     const unconfirmed = createFakeAuthClient({
@@ -214,10 +251,16 @@ describe("ReceiptIQ auth flows", () => {
       password: "correct horse",
     });
     assert.equal(unconfirmedResult.status, "error");
-    assert.match(unconfirmedResult.status === "error" ? unconfirmedResult.message : "", /confirm your email/i);
+    assert.match(
+      unconfirmedResult.status === "error" ? unconfirmedResult.message : "",
+      /confirm your email/i,
+    );
 
     const invalid = createFakeAuthClient();
-    const missing = await signInWithPassword(invalid.client, { email: "user@example.com", password: "" });
+    const missing = await signInWithPassword(invalid.client, {
+      email: "user@example.com",
+      password: "",
+    });
     assert.equal(missing.status, "error");
     assert.equal(invalid.calls.signIn.length, 0);
   });
@@ -305,7 +348,15 @@ describe("ReceiptIQ auth flows", () => {
       { type: "allow" },
     );
 
-    for (const pathname of ["/", "/requests", "/requests/new", "/review", "/pay/abc123", "/sign-in", "/sign-up"]) {
+    for (const pathname of [
+      "/",
+      "/requests",
+      "/requests/new",
+      "/review",
+      "/pay/abc123",
+      "/sign-in",
+      "/sign-up",
+    ]) {
       assert.deepEqual(
         decideRouteAccess({ pathname, search: "", hasAuthenticatedUser: false }),
         { type: "allow" },
@@ -348,7 +399,9 @@ describe("ReceiptIQ auth flows", () => {
       next: "/workspace",
     });
 
-    const errorPlan = planAuthCallback(new URLSearchParams("error=access_denied&next=//evil.example"));
+    const errorPlan = planAuthCallback(
+      new URLSearchParams("error=access_denied&next=//evil.example"),
+    );
     assert.deepEqual(errorPlan, { kind: "error", errorCode: "access_denied", next: "/workspace" });
 
     const invalidType = planAuthCallback(new URLSearchParams("token_hash=abc&type=not-real"));
@@ -411,7 +464,9 @@ describe("ReceiptIQ auth flows", () => {
     assert.equal(invalid.calls.resend.length, 0);
 
     const rateLimited = createFakeAuthClient({
-      resend: async () => ({ error: { message: "rate limit", status: 429, code: "over_email_send_rate_limit" } }),
+      resend: async () => ({
+        error: { message: "rate limit", status: 429, code: "over_email_send_rate_limit" },
+      }),
     });
     const limited = await resendConfirmationEmail(
       rateLimited.client,
@@ -420,5 +475,185 @@ describe("ReceiptIQ auth flows", () => {
     );
     assert.equal(limited.status, "error");
     assert.match(limited.status === "error" ? limited.message : "", /too many attempts/i);
+  });
+
+  it("verifyEmailOtpSchema enforces strict 6-digit numeric tokens, valid email, and allowed types", () => {
+    const valid = verifyEmailOtpSchema.safeParse({
+      email: "  Merchant@Example.com ",
+      token: " 123456 ",
+      type: "signup",
+    });
+    assert.equal(valid.success, true);
+    if (valid.success) {
+      assert.deepEqual(valid.data, {
+        email: "merchant@example.com",
+        token: "123456",
+        type: "signup",
+      });
+    }
+
+    const defaultType = verifyEmailOtpSchema.safeParse({
+      email: "merchant@example.com",
+      token: "004912",
+    });
+    assert.equal(defaultType.success, true);
+    if (defaultType.success) {
+      assert.equal(defaultType.data.type, "signup");
+    }
+
+    for (const badToken of ["", "12345", "1234567", "12345a", "12 345", "abcdef"]) {
+      const parsed = verifyEmailOtpSchema.safeParse({
+        email: "merchant@example.com",
+        token: badToken,
+        type: "signup",
+      });
+      assert.equal(parsed.success, false, `token "${badToken}" should be rejected`);
+    }
+
+    const badEmail = verifyEmailOtpSchema.safeParse({
+      email: "not-an-email",
+      token: "123456",
+      type: "signup",
+    });
+    assert.equal(badEmail.success, false);
+
+    const badType = verifyEmailOtpSchema.safeParse({
+      email: "merchant@example.com",
+      token: "123456",
+      type: "recovery",
+    });
+    assert.equal(badType.success, false);
+  });
+
+  it("verifyEmailOtp calls auth.verifyOtp on valid input and supports signup and email types", async () => {
+    const signupClient = createFakeAuthClient({
+      verifyOtp: async () => ({
+        data: { user: { id: "user-1" }, session: { access_token: "token" } },
+        error: null,
+      }),
+    });
+    const signupResult = await verifyEmailOtp(signupClient.client, {
+      email: "  Merchant@Example.com ",
+      token: "123456",
+      type: "signup",
+    });
+    assert.deepEqual(signupResult, { status: "verified" });
+    assert.equal(signupClient.calls.verifyOtp.length, 1);
+    assert.deepEqual(signupClient.calls.verifyOtp[0], {
+      email: "merchant@example.com",
+      token: "123456",
+      type: "signup",
+    });
+
+    const emailClient = createFakeAuthClient({
+      verifyOtp: async () => ({
+        data: { user: { id: "user-2" }, session: { access_token: "token-2" } },
+        error: null,
+      }),
+    });
+    const emailResult = await verifyEmailOtp(emailClient.client, {
+      email: "user@example.com",
+      token: "654321",
+      type: "email",
+    });
+    assert.deepEqual(emailResult, { status: "verified" });
+    assert.deepEqual(emailClient.calls.verifyOtp[0], {
+      email: "user@example.com",
+      token: "654321",
+      type: "email",
+    });
+  });
+
+  it("verifyEmailOtp rejects invalid input before calling Supabase and maps errors safely", async () => {
+    const invalidClient = createFakeAuthClient();
+    const invalidResult = await verifyEmailOtp(invalidClient.client, {
+      email: "user@example.com",
+      token: "1234",
+      type: "signup",
+    });
+    assert.equal(invalidResult.status, "error");
+    assert.match(invalidResult.status === "error" ? invalidResult.message : "", /6-digit/i);
+    assert.equal(invalidClient.calls.verifyOtp.length, 0);
+
+    const expiredClient = createFakeAuthClient({
+      verifyOtp: async () => ({
+        data: { user: null, session: null },
+        error: { message: "Token has expired or is invalid", code: "otp_expired", status: 403 },
+      }),
+    });
+    const expiredResult = await verifyEmailOtp(expiredClient.client, {
+      email: "user@example.com",
+      token: "123456",
+      type: "signup",
+    });
+    assert.equal(expiredResult.status, "error");
+    assert.match(
+      expiredResult.status === "error" ? expiredResult.message : "",
+      /invalid or has expired/i,
+    );
+    assert.doesNotMatch(
+      expiredResult.status === "error" ? expiredResult.message : "",
+      /Token has expired/i,
+    );
+
+    const rateLimitedClient = createFakeAuthClient({
+      verifyOtp: async () => ({
+        data: { user: null, session: null },
+        error: {
+          message: "For security purposes, you can only request this once every 60 seconds",
+          code: "over_request_rate_limit",
+          status: 429,
+        },
+      }),
+    });
+    const rateResult = await verifyEmailOtp(rateLimitedClient.client, {
+      email: "user@example.com",
+      token: "123456",
+      type: "signup",
+    });
+    assert.equal(rateResult.status, "error");
+    assert.match(rateResult.status === "error" ? rateResult.message : "", /too many attempts/i);
+    assert.doesNotMatch(rateResult.status === "error" ? rateResult.message : "", /60 seconds/i);
+
+    const serverErrorClient = createFakeAuthClient({
+      verifyOtp: async () => ({
+        data: { user: null, session: null },
+        error: { message: "internal auth database timeout", status: 500 },
+      }),
+    });
+    const serverErrorResult = await verifyEmailOtp(serverErrorClient.client, {
+      email: "user@example.com",
+      token: "123456",
+      type: "signup",
+    });
+    assert.equal(serverErrorResult.status, "error");
+    assert.doesNotMatch(
+      serverErrorResult.status === "error" ? serverErrorResult.message : "",
+      /database timeout/i,
+    );
+
+    const thrownClient = createFakeAuthClient({
+      verifyOtp: async () => {
+        throw new Error("raw network failure");
+      },
+    });
+    const thrownResult = await verifyEmailOtp(thrownClient.client, {
+      email: "user@example.com",
+      token: "123456",
+      type: "signup",
+    });
+    assert.equal(thrownResult.status, "error");
+    assert.doesNotMatch(
+      thrownResult.status === "error" ? thrownResult.message : "",
+      /raw network failure/i,
+    );
+  });
+
+  it("sanitizeNextPath safely bounds post-OTP Continue destinations", () => {
+    assert.equal(sanitizeNextPath("/workspace/receipts"), "/workspace/receipts");
+    assert.equal(sanitizeNextPath("/transactions?period=month"), "/transactions?period=month");
+    assert.equal(sanitizeNextPath("https://attacker.example/workspace"), "/workspace");
+    assert.equal(sanitizeNextPath("//attacker.example"), "/workspace");
+    assert.equal(sanitizeNextPath("/auth/callback"), "/workspace");
   });
 });

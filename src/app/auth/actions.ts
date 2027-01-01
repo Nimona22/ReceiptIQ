@@ -5,8 +5,9 @@ import {
   signInWithPassword,
   signOutAuth,
   signUpWithPassword,
+  verifyEmailOtp,
 } from "@/lib/auth/flows";
-import type { FormState } from "@/lib/auth/form-state";
+import type { FormState, OtpVerifyState } from "@/lib/auth/form-state";
 import { sanitizeNextPath } from "@/lib/auth/routing";
 import { readFormField, resolveAppUrl } from "@/lib/auth/server-helpers";
 import { buildEmailRedirectTo } from "@/lib/auth/urls";
@@ -15,7 +16,10 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 const NOT_CONFIGURED = "Authentication is not configured yet.";
 
-export async function signInAction(_previousState: FormState, formData: FormData): Promise<FormState> {
+export async function signInAction(
+  _previousState: FormState,
+  formData: FormData,
+): Promise<FormState> {
   if (!isSupabaseConfigured()) {
     return { status: "error", message: NOT_CONFIGURED };
   }
@@ -34,7 +38,10 @@ export async function signInAction(_previousState: FormState, formData: FormData
   redirect(next);
 }
 
-export async function signUpAction(_previousState: FormState, formData: FormData): Promise<FormState> {
+export async function signUpAction(
+  _previousState: FormState,
+  formData: FormData,
+): Promise<FormState> {
   if (!isSupabaseConfigured()) {
     return { status: "error", message: NOT_CONFIGURED };
   }
@@ -68,7 +75,8 @@ export async function signUpAction(_previousState: FormState, formData: FormData
     return {
       status: "confirmation_required",
       email: result.email,
-      message: "We sent a confirmation link to your email. Confirm your address, then sign in.",
+      message:
+        "Enter the 6-digit code from your email below, or open the confirmation link we sent.",
     };
   }
 
@@ -76,7 +84,35 @@ export async function signUpAction(_previousState: FormState, formData: FormData
   redirect(next);
 }
 
-export async function signOutAction(_previousState: FormState, _formData: FormData): Promise<FormState> {
+export async function verifyOtpAction(
+  _previousState: OtpVerifyState,
+  formData: FormData,
+): Promise<OtpVerifyState> {
+  void _previousState;
+  if (!isSupabaseConfigured()) {
+    return { status: "error", message: NOT_CONFIGURED };
+  }
+
+  const nextPath = sanitizeNextPath(readFormField(formData, "next"));
+  const rawType = readFormField(formData, "type");
+  const supabase = await createServerSupabaseClient();
+  const result = await verifyEmailOtp(supabase, {
+    email: readFormField(formData, "email"),
+    token: readFormField(formData, "token"),
+    type: rawType || "signup",
+  });
+
+  if (result.status === "error") {
+    return { status: "error", message: result.message };
+  }
+
+  return { status: "verified", nextPath };
+}
+
+export async function signOutAction(
+  _previousState: FormState,
+  _formData: FormData,
+): Promise<FormState> {
   void _previousState;
   void _formData;
   if (!isSupabaseConfigured()) {

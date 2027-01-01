@@ -84,7 +84,11 @@ const merchantRow = {
 
 describe("ReceiptIQ workspace service", () => {
   it("derives profile insert id and merchant owner from the verified identity and never sends role", () => {
-    const profilePayload = buildProfileInsertPayload(identityA, "Campus Store", "2026-01-02T00:00:00.000Z");
+    const profilePayload = buildProfileInsertPayload(
+      identityA,
+      "Campus Store",
+      "2026-01-02T00:00:00.000Z",
+    );
     assert.deepEqual(profilePayload, {
       id: identityA.userId,
       display_name: "Campus Store",
@@ -101,7 +105,10 @@ describe("ReceiptIQ workspace service", () => {
 
     // Even if a caller supplies a role or owner id to the input schema, it is
     // rejected rather than trusted.
-    assert.equal(profileInputSchema.safeParse({ displayName: "Campus Store", role: "merchant" }).success, false);
+    assert.equal(
+      profileInputSchema.safeParse({ displayName: "Campus Store", role: "merchant" }).success,
+      false,
+    );
     assert.equal(
       merchantInputSchema.safeParse({
         displayName: "Campus Store",
@@ -176,12 +183,14 @@ describe("ReceiptIQ workspace service", () => {
   });
 
   it("rejects invalid or extra profile fields before calling the database", async () => {
-    const { client, queries } = createFakeWorkspaceClient(() => ({ data: profileRow, error: null }));
-    const result = await saveProfile(
-      client,
-      identityA,
-      { displayName: "Campus Store", role: "merchant" } as unknown as { displayName: unknown },
-    );
+    const { client, queries } = createFakeWorkspaceClient(() => ({
+      data: profileRow,
+      error: null,
+    }));
+    const result = await saveProfile(client, identityA, {
+      displayName: "Campus Store",
+      role: "merchant",
+    } as unknown as { displayName: unknown });
     assert.equal(result.ok, false);
     assert.equal(queries.length, 0);
   });
@@ -202,7 +211,10 @@ describe("ReceiptIQ workspace service", () => {
       assert.equal(result.idempotent, true);
       assert.equal(result.data.owner_user_id, identityA.userId);
     }
-    assert.equal(queries.some((query) => query.action === "insert"), false);
+    assert.equal(
+      queries.some((query) => query.action === "insert"),
+      false,
+    );
     assert.deepEqual(queries[0]?.filters, [["owner_user_id", identityA.userId]]);
   });
 
@@ -271,7 +283,10 @@ describe("ReceiptIQ workspace service", () => {
   });
 
   it("updates only the authenticated owner's merchant and never sends owner_user_id", async () => {
-    const { client, queries } = createFakeWorkspaceClient(() => ({ data: merchantRow, error: null }));
+    const { client, queries } = createFakeWorkspaceClient(() => ({
+      data: merchantRow,
+      error: null,
+    }));
 
     const result = await updateMerchant(
       client,
@@ -294,7 +309,10 @@ describe("ReceiptIQ workspace service", () => {
 
   it("returns a safe error when updating a missing merchant workspace", async () => {
     const { client } = createFakeWorkspaceClient(() => ({ data: null, error: null }));
-    const result = await updateMerchant(client, identityA, { displayName: "Updated Store", businessType: "" });
+    const result = await updateMerchant(client, identityA, {
+      displayName: "Updated Store",
+      businessType: "",
+    });
     assert.equal(result.ok, false);
     assert.match(result.ok ? "" : result.message, /couldn't find/i);
   });
