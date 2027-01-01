@@ -262,7 +262,8 @@ export type Database = {
           payload_hash: string;
           processed_at: string;
         };
-        // Written exclusively by service_role via verify_payment_submission_from_provider().
+        // Application roles cannot access provider webhook events. A future provider
+        // integration requires a reviewed migration and explicit grants.
         Insert: Record<string, never>;
         Update: Record<string, never>;
         Relationships: [

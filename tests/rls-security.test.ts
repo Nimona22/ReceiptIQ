@@ -516,6 +516,117 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
     }
   });
 
+  it("service_role migration revokes re-granted provider verification and PUBLIC table privileges", async () => {
+    const providerFn =
+      "public.verify_payment_submission_from_provider(text,text,uuid,bigint,text,text,text,text)";
+    let seededBefore = false;
+    const db = await createTestDatabase(undefined, undefined, async (legacy) => {
+      await legacy.exec(`
+        create role acl_public_probe nologin noinherit;
+        grant usage on schema public to acl_public_probe;
+        grant all privileges on table public.provider_webhook_events to service_role;
+        grant execute on function ${providerFn} to service_role;
+        grant select on table public.provider_webhook_events to public;
+      `);
+
+      const serviceTableBefore = await legacy.query<{ privilege: string; allowed: boolean }>(
+        `select privilege, has_table_privilege('service_role', 'public.provider_webhook_events', privilege) as allowed
+         from unnest($1::text[]) privileges(privilege) order by privilege`,
+        [TABLE_PRIVILEGES],
+      );
+      assert.equal(serviceTableBefore.rows.length, TABLE_PRIVILEGES.length);
+      for (const row of serviceTableBefore.rows) {
+        assert.equal(row.allowed, true, `expected pre-0010 service_role ${row.privilege}`);
+      }
+
+      const serviceFnBefore = await legacy.query<{ allowed: boolean }>(
+        "select has_function_privilege('service_role', $1, 'EXECUTE') as allowed",
+        [providerFn],
+      );
+      assert.equal(serviceFnBefore.rows[0]?.allowed, true);
+
+      const publicProbeBefore = await legacy.query<{ allowed: boolean }>(
+        "select has_table_privilege('acl_public_probe', 'public.provider_webhook_events', 'SELECT') as allowed",
+      );
+      assert.equal(publicProbeBefore.rows[0]?.allowed, true);
+
+      const publicAclBefore = await legacy.query<{ privilege_type: string }>(
+        `select acl.privilege_type
+         from pg_class c
+         cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl
+         where c.oid = 'public.provider_webhook_events'::regclass and acl.grantee = 0`,
+      );
+      assert.ok(publicAclBefore.rows.some((row) => row.privilege_type === "SELECT"));
+      seededBefore = true;
+    });
+    try {
+      assert.equal(seededBefore, true);
+
+      const serviceTableAfter = await db.query<{ privilege: string; allowed: boolean }>(
+        `select privilege, has_table_privilege('service_role', 'public.provider_webhook_events', privilege) as allowed
+         from unnest($1::text[]) privileges(privilege) order by privilege`,
+        [TABLE_PRIVILEGES],
+      );
+      assert.equal(serviceTableAfter.rows.length, TABLE_PRIVILEGES.length);
+      for (const row of serviceTableAfter.rows) {
+        assert.equal(
+          row.allowed,
+          false,
+          `expected post-0010 service_role ${row.privilege} revoked`,
+        );
+      }
+
+      const serviceFnAfter = await db.query<{ allowed: boolean }>(
+        "select has_function_privilege('service_role', $1, 'EXECUTE') as allowed",
+        [providerFn],
+      );
+      assert.equal(serviceFnAfter.rows[0]?.allowed, false);
+
+      const publicProbeAfter = await db.query<{ allowed: boolean }>(
+        "select has_table_privilege('acl_public_probe', 'public.provider_webhook_events', 'SELECT') as allowed",
+      );
+      assert.equal(publicProbeAfter.rows[0]?.allowed, false);
+
+      for (const role of ["anon", "authenticated"] as const) {
+        const clientAfter = await db.query<{ allowed: boolean }>(
+          "select has_table_privilege($1::name, 'public.provider_webhook_events', 'SELECT') as allowed",
+          [role],
+        );
+        assert.equal(clientAfter.rows[0]?.allowed, false, `${role} must not inherit PUBLIC SELECT`);
+      }
+
+      const publicAclAfter = await db.query<{ privilege_type: string }>(
+        `select acl.privilege_type
+         from pg_class c
+         cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl
+         where c.oid = 'public.provider_webhook_events'::regclass and acl.grantee = 0`,
+      );
+      assert.deepEqual(publicAclAfter.rows, []);
+
+      await assert.rejects(
+        asServiceRole(db, (tx) => tx.query("select * from public.provider_webhook_events")),
+        { code: "42501" },
+      );
+      await assert.rejects(
+        asServiceRole(db, (tx) =>
+          tx.query(
+            "select * from public.verify_payment_submission_from_provider('sandbox','evt-denied','44444444-4444-4444-8444-444444444444',100,'ETB','settled',null,null)",
+          ),
+        ),
+        { code: "42501" },
+      );
+      await assert.rejects(
+        db.transaction(async (tx) => {
+          await tx.exec("set local role acl_public_probe");
+          return tx.query("select * from public.provider_webhook_events");
+        }),
+        { code: "42501" },
+      );
+    } finally {
+      await db.close();
+    }
+  });
+
   it("service_role migration removes future postgres public defaults and global PUBLIC function EXECUTE", async () => {
     let checkedBaseline = false;
     const db = await createTestDatabase(undefined, undefined, async (legacy) => {
