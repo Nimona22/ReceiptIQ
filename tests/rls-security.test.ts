@@ -67,6 +67,7 @@ alter default privileges in schema public grant all on functions to anon, authen
 
 async function createTestDatabase(
   beforeWorkflowUpgrade?: (db: PGlite) => Promise<void>,
+  beforeProviderLockdown?: (db: PGlite) => Promise<void>,
 ): Promise<PGlite> {
   const db = new PGlite({ extensions: { pgcrypto } as never });
   await db.exec(SUPABASE_BASELINE_SQL);
@@ -79,6 +80,7 @@ async function createTestDatabase(
 
   for (const file of migrationFiles) {
     if (file.startsWith("0004_") && beforeWorkflowUpgrade) await beforeWorkflowUpgrade(db);
+    if (file.startsWith("0009_") && beforeProviderLockdown) await beforeProviderLockdown(db);
     const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
     await db.exec(sql);
   }
@@ -2534,8 +2536,8 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       });
       const beforeAudits = await db.query("select * from public.audit_events order by id");
 
-      // Any accidental privileged RPC call executes the historical SQL against
-      // this disposable database, making its actual financial writes observable.
+      // Any accidental RPC attempt reaches this disposable database. Simulation
+      // must succeed without relying on the historical function's privileges.
       const network = t.mock.method(
         globalThis,
         "fetch",
@@ -2618,185 +2620,152 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
     });
   });
 
-  // Historical migration coverage only: the sandbox HTTP endpoint must never
-  // reach this still-privileged RPC. Hardening it requires a future migration.
-  it("legacy provider RPC restricts service_role access, mismatches, replay, and audits", async () => {
+  it("provider verification lockdown denies application roles without changing records", async () => {
     await withDatabase(async (db) => {
       await seedProfile(db, USER_A, "Alice");
-      const merchantA = await seedMerchant(db, USER_A, "Alice Shop");
-      const request = await createPaymentRequest(db, USER_A, merchantA, {
-        description: "Provider verified order",
-        amountMinor: 25000,
-        currency: "ETB",
-      });
-      const sub = await submitAs(db, null, {
+      const merchant = await seedMerchant(db, USER_A, "Alice Shop");
+      const request = await createPaymentRequest(db, USER_A, merchant, { amountMinor: 25000 });
+      const submission = await submitAs(db, null, {
         publicCode: request.public_code,
         provider: "sandbox",
-        reference: "SBX-REF-001",
+        reference: "SBX-LOCKDOWN-001",
         amountMinor: 25000,
-        currency: "ETB",
       });
-
       const payloadHash = "a".repeat(64);
-      const otherHash = "b".repeat(64);
+      // Existing event data must survive all denied attempts.
+      await db.query(
+        "insert into public.provider_webhook_events (provider_name, provider_event_id, submission_id, payload_hash) values ('sandbox', 'evt-existing', $1, $2)",
+        [submission.submission_id, payloadHash],
+      );
 
-      // anon and authenticated have ZERO access to provider_webhook_events and the RPC.
-      await expectReject(
-        asAnon(db, (tx) => tx.query("select * from public.provider_webhook_events")),
-        /permission denied/i,
+      async function snapshot() {
+        const records: Array<{ table: string; rows: unknown[] }> = [];
+        for (const table of [...FINANCIAL_TABLES, "provider_webhook_events"]) {
+          const result = await db.query("select * from public." + table + " order by id");
+          records.push({ table, rows: result.rows });
+        }
+        return records;
+      }
+      const before = await snapshot();
+      const states = await db.query(
+        "select s.status as submission_status, r.status as request_status from public.payment_submissions s join public.payment_requests r on r.id = s.payment_request_id where s.id = $1",
+        [submission.submission_id],
       );
-      await expectReject(
-        asUser(db, USER_A, (tx) => tx.query("select * from public.provider_webhook_events")),
-        /permission denied/i,
-      );
-      await expectReject(
-        asAnon(db, (tx) =>
-          tx.query(
-            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-1', $1, 25000, 'ETB', 'settled', 'SBX-REF-001', $2)",
-            [sub.submission_id, payloadHash],
+      assert.deepEqual(states.rows, [
+        { submission_status: "pending_review", request_status: "pending_review" },
+      ]);
+
+      const tableAttempts: Array<{ sql: string; params?: unknown[] }> = [
+        { sql: "select * from public.provider_webhook_events" },
+        {
+          sql: "insert into public.provider_webhook_events (provider_name, provider_event_id, submission_id, payload_hash) values ('sandbox', 'evt-denied-insert', $1, $2)",
+          params: [submission.submission_id, payloadHash],
+        },
+        {
+          sql: "update public.provider_webhook_events set provider_event_id = 'evt-overwritten' where submission_id = $1",
+          params: [submission.submission_id],
+        },
+        {
+          sql: "delete from public.provider_webhook_events where submission_id = $1",
+          params: [submission.submission_id],
+        },
+        { sql: "truncate table public.provider_webhook_events" },
+      ];
+
+      for (const role of ["anon", "authenticated", "service_role"] as const) {
+        const userId = role === "authenticated" ? USER_A : null;
+        await assert.rejects(
+          asRole(db, role, userId, (tx) =>
+            tx.query(
+              "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-denied-sandbox', $1, 25000, 'ETB', 'settled', 'SBX-LOCKDOWN-001', $2)",
+              [submission.submission_id, payloadHash],
+            ),
           ),
-        ),
-        /permission denied/i,
-      );
-      await expectReject(
-        asUser(db, USER_A, (tx) =>
-          tx.query(
-            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-1', $1, 25000, 'ETB', 'settled', 'SBX-REF-001', $2)",
-            [sub.submission_id, payloadHash],
-          ),
-        ),
-        /permission denied/i,
-      );
+          { code: "42501" },
+          role + " must not execute the provider verification RPC",
+        );
+        assert.deepEqual(await snapshot(), before, role + " RPC attempt must not change records");
 
-      // Mismatched settlement_state, amount, or currency must fail closed.
-      await expectReject(
-        asServiceRole(db, (tx) =>
-          tx.query(
-            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-pend', $1, 25000, 'ETB', 'pending', 'SBX-REF-001', $2)",
-            [sub.submission_id, payloadHash],
-          ),
-        ),
-        /settlement state must be settled/i,
-      );
-      await expectReject(
-        asServiceRole(db, (tx) =>
-          tx.query(
-            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-amt', $1, 19999, 'ETB', 'settled', 'SBX-REF-001', $2)",
-            [sub.submission_id, payloadHash],
-          ),
-        ),
-        /amount does not match/i,
-      );
-      await expectReject(
-        asServiceRole(db, (tx) =>
-          tx.query(
-            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-curr', $1, 25000, 'USD', 'settled', 'SBX-REF-001', $2)",
-            [sub.submission_id, payloadHash],
-          ),
-        ),
-        /currency does not match/i,
-      );
+        for (const attempt of tableAttempts) {
+          await assert.rejects(
+            asRole(db, role, userId, (tx) => tx.query(attempt.sql, attempt.params)),
+            { code: "42501" },
+            role + " must not access provider webhook event data: " + attempt.sql,
+          );
+        }
+        assert.deepEqual(
+          await snapshot(),
+          before,
+          role + " table attempts must not change records",
+        );
 
-      // Valid service_role call marks submission & request verified, inserts
-      // income transaction (source = 'payment_provider'), event row, and audit.
-      const verified = await asServiceRole(db, (tx) =>
-        tx.query<{
-          submission_id: string;
-          status: string;
-          request_status: string;
-          transaction_id: string | null;
-          event_id: string;
-          idempotent_replay: boolean;
-        }>(
-          "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-ok-1', $1, 25000, 'etb', 'settled', 'SBX-REF-001', $2)",
-          [sub.submission_id, payloadHash],
-        ),
-      );
-      const vRow = verified.rows[0];
-      assert.ok(vRow);
-      assert.equal(vRow.status, "verified");
-      assert.equal(vRow.request_status, "verified");
-      assert.ok(vRow.transaction_id);
-      assert.equal(vRow.idempotent_replay, false);
+        const execute = await db.query<{ allowed: boolean }>(
+          "select has_function_privilege($1::name, 'public.verify_payment_submission_from_provider(text,text,uuid,bigint,text,text,text,text)', 'EXECUTE') as allowed",
+          [role],
+        );
+        assert.equal(execute.rows[0]?.allowed, false);
+        const tablePrivileges = await db.query<{ privilege: string; allowed: boolean }>(
+          "select privilege, has_table_privilege($1::name, 'public.provider_webhook_events', privilege) as allowed from unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) as privileges(privilege)",
+          [role],
+        );
+        assert.equal(tablePrivileges.rows.length, 7);
+        for (const privilege of tablePrivileges.rows) {
+          assert.equal(privilege.allowed, false, role + " must not have " + privilege.privilege);
+        }
+      }
 
-      const txRow = await db.query<{
-        source: string;
-        transaction_type: string;
-        amount_minor: string | number;
-        currency: string;
-      }>(
-        "select source, transaction_type, amount_minor, btrim(currency::text) as currency from public.transactions where id = $1",
-        [vRow.transaction_id],
+      // PUBLIC is a pseudo-role: inspect its effective default ACL entries.
+      const publicPrivileges = await db.query(
+        "select acl.privilege_type from pg_proc p cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl where p.oid = 'public.verify_payment_submission_from_provider(text,text,uuid,bigint,text,text,text,text)'::regprocedure and acl.grantee = 0 union all select acl.privilege_type from pg_class c cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl where c.oid = 'public.provider_webhook_events'::regclass and acl.grantee = 0",
       );
-      assert.deepEqual(txRow.rows[0], {
-        source: "payment_provider",
-        transaction_type: "income",
-        amount_minor: 25000,
-        currency: "ETB",
-      });
+      assert.deepEqual(publicPrivileges.rows, []);
 
-      const auditRows = await db.query<{ action: string }>(
-        "select action from public.audit_events where entity_id = $1 and action = 'payment_submission.provider_verified'",
-        [sub.submission_id],
-      );
-      assert.equal(auditRows.rows.length, 1);
-
-      // Idempotent replay with same event_id + payload_hash returns existing
-      // result without duplicating transactions or audit events.
-      const replay = await asServiceRole(db, (tx) =>
-        tx.query<{
-          status: string;
-          transaction_id: string | null;
-          event_id: string;
-          idempotent_replay: boolean;
-        }>(
-          "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-ok-1', $1, 25000, 'ETB', 'settled', 'SBX-REF-001', $2)",
-          [sub.submission_id, payloadHash],
+      const reviewed = await reviewAs(db, USER_A, submission.submission_id, "manually_confirmed");
+      assert.equal(reviewed.status, "manually_confirmed");
+      assert.equal(reviewed.request_status, "manually_confirmed");
+      assert.ok(reviewed.transaction_id);
+      const manual = await asUser(db, USER_A, (tx) =>
+        tx.query<{ source: string }>(
+          "select * from public.create_manual_transaction('expense', 'Paper cups after lockdown', 4500, 'ETB', 'Supplies', null)",
         ),
       );
-      assert.equal(replay.rows[0]?.status, "verified");
-      assert.equal(replay.rows[0]?.transaction_id, vRow.transaction_id);
-      assert.equal(replay.rows[0]?.event_id, vRow.event_id);
-      assert.equal(replay.rows[0]?.idempotent_replay, true);
-
-      const countsAfterReplay = await db.query<{ txs: string; events: string; audits: string }>(
-        `select
-           (select count(*) from public.transactions)::text as txs,
-           (select count(*) from public.provider_webhook_events)::text as events,
-           (select count(*) from public.audit_events where entity_id = $1 and action = 'payment_submission.provider_verified')::text as audits`,
-        [sub.submission_id],
+      assert.equal(manual.rows[0]?.source, "manual");
+      const ledger = await db.query<{ source: string }>(
+        "select source from public.transactions order by id",
       );
-      assert.deepEqual(countsAfterReplay.rows[0], { txs: "1", events: "1", audits: "1" });
-
-      // Reusing the same event_id with a different payload hash fails closed.
-      await expectReject(
-        asServiceRole(db, (tx) =>
-          tx.query(
-            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-ok-1', $1, 25000, 'ETB', 'settled', 'SBX-REF-001', $2)",
-            [sub.submission_id, otherHash],
-          ),
-        ),
-        /different payload/i,
+      assert.deepEqual(ledger.rows, [{ source: "manual" }, { source: "manual" }]);
+      const providerAudits = await db.query(
+        "select * from public.audit_events where action = 'payment_submission.provider_verified'",
       );
-
-      // A previously rejected submission cannot be silently flipped to verified.
-      const request2 = await createPaymentRequest(db, USER_A, merchantA, { amountMinor: 10000 });
-      const sub2 = await submitAs(db, null, {
-        publicCode: request2.public_code,
-        provider: "sandbox",
-        reference: "SBX-REF-002",
-        amountMinor: 10000,
-      });
-      await reviewAs(db, USER_A, sub2.submission_id, "rejected", "Not received");
-      await expectReject(
-        asServiceRole(db, (tx) =>
-          tx.query(
-            "select * from public.verify_payment_submission_from_provider('sandbox', 'evt-rej', $1, 10000, 'ETB', 'settled', 'SBX-REF-002', $2)",
-            [sub2.submission_id, payloadHash],
-          ),
-        ),
-        /not open for provider verification/i,
-      );
+      assert.deepEqual(providerAudits.rows, []);
     });
+  });
+
+  it("provider verification lockdown preserves the function definition, ownership, and SECURITY DEFINER", async () => {
+    type FunctionDefinition = {
+      oid: string;
+      definition: string;
+      owner: string;
+      security_definer: boolean;
+    };
+    const definitionSql =
+      "select oid::text as oid, pg_get_functiondef(oid) as definition, proowner::text as owner, prosecdef as security_definer from pg_proc where oid = 'public.verify_payment_submission_from_provider(text,text,uuid,bigint,text,text,text,text)'::regprocedure";
+    let before: FunctionDefinition[] | undefined;
+    const db = await createTestDatabase(undefined, async (legacy) => {
+      before = (await legacy.query<FunctionDefinition>(definitionSql)).rows;
+      assert.equal(before.length, 1);
+      const legacyGrant = await legacy.query<{ allowed: boolean }>(
+        "select has_function_privilege('service_role', 'public.verify_payment_submission_from_provider(text,text,uuid,bigint,text,text,text,text)', 'EXECUTE') as allowed",
+      );
+      assert.equal(legacyGrant.rows[0]?.allowed, true);
+    });
+    try {
+      assert.ok(before, "The lockdown migration must run after the historical RPC migration");
+      const after = await db.query<FunctionDefinition>(definitionSql);
+      assert.deepEqual(after.rows, before);
+      assert.equal(after.rows[0]?.security_definer, true);
+    } finally {
+      await db.close();
+    }
   });
 });
