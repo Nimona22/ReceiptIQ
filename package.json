@@ -25,11 +25,11 @@
   },
   "lint-staged": {
     "*.{ts,tsx,mjs}": [
-      "eslint --max-warnings 0 --no-warn-ignored",
-      "prettier --check"
+      "prettier --write",
+      "eslint --max-warnings 0 --no-warn-ignored"
     ],
     "*.{json,yml,yaml}": [
-      "prettier --check"
+      "prettier --write"
     ]
   },
   "dependencies": {
