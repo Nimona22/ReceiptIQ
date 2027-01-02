@@ -7,10 +7,12 @@ import {
   formatJourneyMoney,
   formatJourneyWholeEtb,
   formatRecordDetail,
+  JOURNEY_BEAT_PROGRESS,
   JOURNEY_CHAPTERS,
   JOURNEY_CUMULATIVE_MINOR,
   JOURNEY_RECORDS,
   JOURNEY_TOTAL_MINOR,
+  mapJourneyScrollProgress,
   phaseProgress,
   smootherstep,
   stepSpring,
@@ -66,6 +68,50 @@ describe("ReceiptIQ combined landing page (ThreeCardHero + contained Journey)", 
     assert.ok(Math.abs(velocity) < 0.001);
   });
 
+  it("maps normalized footer scroll progress deterministically across all five beats", () => {
+    // 0-12%: receipt hold
+    assert.deepEqual(mapJourneyScrollProgress(-0.2), {
+      progress: 0,
+      story: 0,
+      closing: 0,
+      chapter: 0,
+    });
+    assert.equal(mapJourneyScrollProgress(0.06).story, 0);
+    assert.equal(mapJourneyScrollProgress(0.12).story, 0);
+    assert.equal(mapJourneyScrollProgress(0.12).closing, 0);
+
+    // 12-42%: receipt transforms into archive
+    const midFirst = mapJourneyScrollProgress(0.27);
+    assert.ok(Math.abs(midFirst.story - 0.5) < 1e-12);
+    assert.equal(midFirst.closing, 0);
+
+    // 42-52%: archive hold
+    assert.equal(mapJourneyScrollProgress(0.42).story, 1);
+    assert.equal(mapJourneyScrollProgress(0.47).story, 1);
+    assert.equal(mapJourneyScrollProgress(0.52).story, 1);
+    assert.equal(mapJourneyScrollProgress(0.52).chapter, 1);
+
+    // 52-82%: archive transforms into ledger
+    const midSecond = mapJourneyScrollProgress(0.67);
+    assert.ok(Math.abs(midSecond.story - 1.5) < 1e-12);
+    assert.equal(midSecond.closing, 0);
+
+    // 82-100%: settled ledger & closing footer composition
+    assert.equal(mapJourneyScrollProgress(0.82).story, 2);
+    assert.equal(mapJourneyScrollProgress(0.82).closing, 0);
+    assert.ok(mapJourneyScrollProgress(0.91).closing > 0.45);
+    assert.deepEqual(mapJourneyScrollProgress(1.2), {
+      progress: 1,
+      story: 2,
+      closing: 1,
+      chapter: 2,
+    });
+
+    // Reversibility: returning to the same progress yields the exact same state.
+    assert.deepEqual(mapJourneyScrollProgress(0.31), mapJourneyScrollProgress(0.31));
+    assert.deepEqual(JOURNEY_BEAT_PROGRESS, [0.06, 0.47, 0.94]);
+  });
+
   it("preserves the server-side merchant routing matrix in src/app/page.tsx", () => {
     const pageSource = readSource("src/app/page.tsx");
     assert.match(pageSource, /context\.mode === "demo"[\s\S]*<DemoDashboardView/);
@@ -115,9 +161,11 @@ describe("ReceiptIQ combined landing page (ThreeCardHero + contained Journey)", 
     assert.match(journeyUi, /<h2\b/);
     assert.match(journeyUi, /<h3\b/);
 
-    // Hero includes quick payment code routing and Sign in / Start workspace CTAs, with no Pause/Resume UI.
+    // Hero uses a split ivory composition with Start workspace + Explore the journey CTAs,
+    // a secondary <details> payment-code disclosure, and no Pause/Resume UI.
     assert.match(heroUi, /href="\/sign-up"/);
-    assert.match(heroUi, /href="\/sign-in"/);
+    assert.match(heroUi, /href="#receipt-journey"/);
+    assert.match(heroUi, /<details[\s\S]*Have a payment code\?/);
     assert.match(heroUi, /\/pay\/\$\{encodeURIComponent/);
     assert.doesNotMatch(heroUi, /Pause|Resume/i);
     assert.doesNotMatch(journeyUi, /Pause|Resume/i);
@@ -137,10 +185,14 @@ describe("ReceiptIQ combined landing page (ThreeCardHero + contained Journey)", 
     const journeyScene = readSource("src/components/landing/journey-scene.ts");
     const journeyCss = readSource("src/components/landing/journey-experience.module.css");
 
-    // Journey footer is a normal-flow bounded card (never viewport-fixed or sticky scroll-locked).
-    assert.doesNotMatch(journeyCss, /position:\s*(?:fixed|sticky)/);
+    // Journey footer is full-width sticky when it fits the viewport (never viewport-fixed),
+    // uses native document scrolling (no Lenis), and adapts to flow mode on short viewports.
+    assert.match(journeyCss, /position:\s*sticky/);
+    assert.doesNotMatch(journeyCss, /position:\s*fixed/);
     assert.doesNotMatch(journeyScene, /from ["']lenis["']/);
     assert.doesNotMatch(journeyScene, /index === 0 \? 0\s*:/);
+    assert.match(journeyScene, /scrollStart/);
+    assert.match(journeyScene, /mapJourneyScrollProgress/);
 
     // Heavy Journey runtime import is initialized early via IntersectionObserver before entering view.
     assert.match(journeyUi, /IntersectionObserver/);

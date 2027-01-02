@@ -3,16 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Brand } from "@/components/brand";
-import { ArrowRightIcon, ChevronLeftIcon, ChevronRightIcon, UserIcon } from "@/components/icons";
+import { ArrowDownIcon, ChevronLeftIcon, ChevronRightIcon, UserIcon } from "@/components/icons";
 import {
-  clampValue,
   formatJourneyMoney,
   formatJourneyWholeEtb,
   formatRecordDetail,
   JOURNEY_CHAPTERS,
   JOURNEY_RECORDS,
   JOURNEY_TOTAL_MINOR,
-  lerpValue,
 } from "./journey-data";
 import type { JourneyController, JourneyDebugState, JourneyRendererMode } from "./journey-scene";
 import styles from "./journey-experience.module.css";
@@ -28,7 +26,6 @@ declare global {
 
 export function JourneyExperience() {
   const rootRef = useRef<HTMLElement>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const verifyCopyRef = useRef<HTMLDivElement>(null);
@@ -41,11 +38,12 @@ export function JourneyExperience() {
   const [readyMode, setReadyMode] = useState<"idle" | "loading" | "ready" | "fallback">("idle");
   const [rendererMode, setRendererMode] = useState<JourneyRendererMode>("idle");
   const [activeChapter, setActiveChapter] = useState<0 | 1 | 2>(0);
+  const [closingSettled, setClosingSettled] = useState(false);
   const [reviewed, setReviewed] = useState(false);
   const [fanOpen, setFanOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<0 | 1 | 2>(0);
 
-  // Initialize the 3D footer preview well before it enters the viewport so there is no pop-in.
+  // Initialize the 3D Journey runtime well before the footer enters the viewport.
   useEffect(() => {
     const root = rootRef.current;
     if (!root || shouldLoadRuntime) return;
@@ -80,124 +78,6 @@ export function JourneyExperience() {
       }
     };
   }, [shouldLoadRuntime]);
-
-  // Smooth scroll-up reveal (translateY + opacity) driven by IntersectionObserver + rAF lerp.
-  useEffect(() => {
-    const root = rootRef.current;
-    const card = cardRef.current;
-    if (!root || !card) return;
-
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let rafId: number | null = null;
-    let inView = false;
-    let current = 1;
-    let target = 1;
-
-    const applyReveal = (value: number) => {
-      const translateY = (1 - value) * 28;
-      const opacity = 0.25 + value * 0.75;
-      card.style.transform = `translate3d(0, ${translateY.toFixed(2)}px, 0)`;
-      card.style.opacity = opacity.toFixed(3);
-    };
-
-    const computeTarget = (): number => {
-      if (reduced.matches) return 1;
-      const rect = root.getBoundingClientRect();
-      const vh = window.innerHeight || 1;
-      // Smoothly glide from 0 -> 1 as the footer rises from the bottom edge of the viewport.
-      const entered = vh - rect.top;
-      const distance = Math.max(180, Math.min(340, vh * 0.42));
-      return clampValue(entered / distance, 0, 1);
-    };
-
-    const step = () => {
-      rafId = null;
-      if (reduced.matches) {
-        card.style.removeProperty("transform");
-        card.style.removeProperty("opacity");
-        current = 1;
-        target = 1;
-        return;
-      }
-      current = lerpValue(current, target, 0.16);
-      if (Math.abs(target - current) < 0.002) {
-        current = target;
-      }
-      applyReveal(current);
-      if (Math.abs(target - current) >= 0.002) {
-        rafId = window.requestAnimationFrame(step);
-      }
-    };
-
-    const schedule = () => {
-      target = computeTarget();
-      if (reduced.matches) {
-        card.style.removeProperty("transform");
-        card.style.removeProperty("opacity");
-        return;
-      }
-      if (rafId === null) {
-        rafId = window.requestAnimationFrame(step);
-      }
-    };
-
-    // Set initial reveal state cleanly without jumping if already in view.
-    if (reduced.matches) {
-      card.style.removeProperty("transform");
-      card.style.removeProperty("opacity");
-    } else {
-      const initial = computeTarget();
-      current = initial;
-      target = initial;
-      applyReveal(initial);
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        inView = entries[0]?.isIntersecting ?? false;
-        if (inView) {
-          schedule();
-        }
-      },
-      { rootMargin: "160px 0px" },
-    );
-    observer.observe(root);
-
-    const onScrollOrResize = () => {
-      if (inView || !reduced.matches) {
-        schedule();
-      }
-    };
-
-    const onMotionChange = () => {
-      if (reduced.matches) {
-        if (rafId !== null) {
-          window.cancelAnimationFrame(rafId);
-          rafId = null;
-        }
-        card.style.removeProperty("transform");
-        card.style.removeProperty("opacity");
-      } else {
-        schedule();
-      }
-    };
-
-    window.addEventListener("scroll", onScrollOrResize, { passive: true });
-    window.addEventListener("resize", onScrollOrResize, { passive: true });
-    reduced.addEventListener("change", onMotionChange);
-
-    return () => {
-      if (rafId !== null) {
-        window.cancelAnimationFrame(rafId);
-      }
-      observer.disconnect();
-      window.removeEventListener("scroll", onScrollOrResize);
-      window.removeEventListener("resize", onScrollOrResize);
-      reduced.removeEventListener("change", onMotionChange);
-      card.style.removeProperty("transform");
-      card.style.removeProperty("opacity");
-    };
-  }, []);
 
   useEffect(() => {
     if (!shouldLoadRuntime) return;
@@ -238,6 +118,9 @@ export function JourneyExperience() {
             onActiveChapterChange: (index) => {
               if (!cancelled) setActiveChapter(index);
             },
+            onClosingSettledChange: (settled) => {
+              if (!cancelled) setClosingSettled(settled);
+            },
             onReviewedChange: (value) => {
               if (!cancelled) setReviewed(value);
             },
@@ -268,6 +151,7 @@ export function JourneyExperience() {
         if (!cancelled) {
           setReadyMode("fallback");
           setRendererMode("unavailable");
+          setClosingSettled(true);
           root.dataset.journeyReady = "fallback";
           world.dataset.renderer = "unavailable";
         }
@@ -325,13 +209,35 @@ export function JourneyExperience() {
         Receipt, archive, and ledger journey
       </h2>
 
-      <div className={styles.footerShell}>
-        <div ref={cardRef} className={styles.footerCard}>
-          <div className={styles.storyTrack} aria-hidden="true">
-            <div ref={progressRef} className={styles.storyProgress} />
+      <div className={styles.stickyStage}>
+        <div className={styles.storyTrack} aria-hidden="true">
+          <div ref={progressRef} className={styles.storyProgress} />
+        </div>
+
+        <div className={styles.stageMain}>
+          <div
+            ref={worldRef}
+            className={styles.world}
+            data-renderer={rendererMode}
+            role="group"
+            aria-label="Interactive 3D receipt, archive, and ledger illustration"
+          >
+            <div className={styles.worldLabel}>
+              <span>{currentChapter.sceneLabel}</span>
+              <span className={styles.worldBadge}>Fictional illustration</span>
+            </div>
+            <div className={styles.worldHint}>
+              <ChevronLeftIcon size={15} />
+              <span>Drag gently to turn the objects</span>
+            </div>
+            <div className={styles.fallback}>
+              The 3D illustration is unavailable in this browser. You can still read all three
+              stages, inspect the fictional example records here, or sign in to your merchant
+              workspace.
+            </div>
           </div>
 
-          <div className={styles.stageMain}>
+          <div className={styles.chaptersWrap}>
             <div className={styles.chaptersLayer}>
               <div
                 ref={verifyCopyRef}
@@ -461,47 +367,31 @@ export function JourneyExperience() {
                 </p>
               </div>
             </div>
-
-            <div
-              ref={worldRef}
-              className={styles.world}
-              data-renderer={rendererMode}
-              role="group"
-              aria-label="Interactive 3D receipt, archive, and ledger illustration"
-            >
-              <div className={styles.worldLabel}>
-                <span>{currentChapter.sceneLabel}</span>
-                <span className={styles.worldBadge}>Fictional illustration</span>
-              </div>
-              <div className={styles.worldHint}>
-                <ChevronLeftIcon size={15} />
-                <span>Drag gently to turn the objects</span>
-              </div>
-              <div className={styles.fallback}>
-                The 3D illustration is unavailable in this browser. You can still follow the three
-                chapters, inspect the fictional example records here, or sign in to your merchant
-                workspace.
-              </div>
-            </div>
           </div>
+        </div>
 
-          <div className={styles.closingDock}>
-            <nav className={styles.chapterNav} aria-label="Explore the three journey chapters">
-              <div className={styles.chapterTabs}>
-                {JOURNEY_CHAPTERS.map((chapter) => (
-                  <button
-                    key={chapter.id}
-                    type="button"
-                    data-chapter={chapter.index}
-                    aria-controls={`journey-${chapter.id}`}
-                    aria-pressed={activeChapter === chapter.index}
-                    onClick={(event) => handleChapterClick(chapter.index, event.detail)}
-                  >
-                    <span className={styles.chapterTabIndex}>{chapter.numberLabel}</span>
-                    {chapter.tabLabel}
-                  </button>
-                ))}
-              </div>
+        <div className={styles.footerDock}>
+          <nav className={styles.chapterNav} aria-label="Explore the three journey chapters">
+            <div className={styles.chapterTabs}>
+              {JOURNEY_CHAPTERS.map((chapter) => (
+                <button
+                  key={chapter.id}
+                  type="button"
+                  data-chapter={chapter.index}
+                  aria-controls={`journey-${chapter.id}`}
+                  aria-pressed={activeChapter === chapter.index}
+                  onClick={(event) => handleChapterClick(chapter.index, event.detail)}
+                >
+                  <span className={styles.chapterTabIndex}>{chapter.numberLabel}</span>
+                  {chapter.tabLabel}
+                </button>
+              ))}
+            </div>
+            <div className={styles.navRight}>
+              <span className={styles.scrollLabel}>
+                Scroll to follow the receipt
+                <ArrowDownIcon size={14} />
+              </span>
               <div className={styles.turnControls} role="group" aria-label="Turn the 3D objects">
                 <button
                   type="button"
@@ -520,39 +410,44 @@ export function JourneyExperience() {
                   <ChevronRightIcon size={17} />
                 </button>
               </div>
+            </div>
+          </nav>
+
+          <div
+            className={styles.closingRow}
+            data-settled={closingSettled ? "true" : "false"}
+            aria-labelledby="closing-cta-title"
+          >
+            <div className={styles.closingCopy}>
+              <h2 id="closing-cta-title" className={styles.closingTitle}>
+                Start your merchant ledger
+              </h2>
+              <p className={styles.closingSubtitle}>
+                Share ETB payment requests, review submitted references, and keep deterministic
+                totals in PostgreSQL.
+              </p>
+            </div>
+            <div className={styles.closingActions}>
+              <Link className={styles.closingPrimary} href="/sign-up">
+                Start workspace
+              </Link>
+              <Link className={styles.closingSecondary} href="/sign-in">
+                Sign in
+              </Link>
+            </div>
+          </div>
+
+          <div className={styles.footerBar}>
+            <Brand tone="light" size={24} />
+            <nav className={styles.footerLinks} aria-label="Footer navigation">
+              <a href="#how-it-works">How it works</a>
+              <a href="#trust-boundary">Trust boundary</a>
+              <Link href="/sign-in">Sign in</Link>
+              <Link href="/sign-up">Start workspace</Link>
             </nav>
-
-            <div
-              className={styles.closingBand}
-              data-settled={activeChapter === 2 ? "true" : "false"}
-              aria-labelledby="closing-cta-title"
-            >
-              <div className={styles.closingCopy}>
-                <h2 id="closing-cta-title" className={styles.closingTitle}>
-                  Start your merchant ledger
-                </h2>
-                <p className={styles.closingSubtitle}>
-                  Share ETB payment requests, review submitted references, and keep deterministic
-                  totals in PostgreSQL.
-                </p>
-              </div>
-              <div className={styles.closingActions}>
-                <Link className={styles.closingPrimary} href="/sign-up">
-                  <span>Start workspace</span>
-                  <ArrowRightIcon size={16} />
-                </Link>
-                <Link className={styles.closingSecondary} href="/sign-in">
-                  Sign in
-                </Link>
-              </div>
-            </div>
-
-            <div className={styles.footerBar}>
-              <Brand tone="light" size={24} />
-              <a className={styles.backToTop} href="#main-content">
-                Back to top
-              </a>
-            </div>
+            <a className={styles.backToTop} href="#main-content">
+              Back to top
+            </a>
           </div>
         </div>
       </div>

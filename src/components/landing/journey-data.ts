@@ -68,6 +68,45 @@ export const JOURNEY_MOTION = {
   springDamping: 10,
 } as const;
 
+export const JOURNEY_BEAT_PROGRESS: readonly [number, number, number] = [0.06, 0.47, 0.94];
+
+export type JourneyChoreographyState = {
+  readonly progress: number;
+  readonly story: number;
+  readonly closing: number;
+  readonly chapter: 0 | 1 | 2;
+};
+
+/**
+ * Maps one normalized footer scroll progress [0..1] onto the five-beat
+ * receipt -> archive -> ledger -> closing footer choreography:
+ *   0-12%:   receipt hold (story = 0)
+ *   12-42%:  receipt transforms into archive (story: 0 -> 1)
+ *   42-52%:  archive hold (story = 1)
+ *   52-82%:  archive transforms into ledger (story: 1 -> 2)
+ *   82-100%: settled ledger & closing footer composition (story = 2, closing: 0 -> 1)
+ */
+export function mapJourneyScrollProgress(rawProgress: number): JourneyChoreographyState {
+  const progress = clampValue(rawProgress, 0, 1);
+
+  if (progress <= 0.12) {
+    return { progress, story: 0, closing: 0, chapter: 0 };
+  }
+  if (progress < 0.42) {
+    const story = smootherstep((progress - 0.12) / 0.3);
+    return { progress, story, closing: 0, chapter: story < 0.5 ? 0 : 1 };
+  }
+  if (progress <= 0.52) {
+    return { progress, story: 1, closing: 0, chapter: 1 };
+  }
+  if (progress < 0.82) {
+    const story = 1 + smootherstep((progress - 0.52) / 0.3);
+    return { progress, story, closing: 0, chapter: story < 1.5 ? 1 : 2 };
+  }
+  const closing = smootherstep((progress - 0.82) / 0.18);
+  return { progress, story: 2, closing, chapter: 2 };
+}
+
 export function formatJourneyMoney(minor: number): string {
   return (minor / 100).toLocaleString("en-US", {
     minimumFractionDigits: 2,

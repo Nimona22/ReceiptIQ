@@ -167,31 +167,36 @@ and pay/status panels tighten padding.
   skeletons.
 - Hover affordances: 3px arrow nudge on text links, underline on rows.
 - **Public landing experiences (`src/components/landing/`)**:
-  - **Compact three-card 3D hero (`three-card-hero.tsx`, `three-card-scene.ts`)**:
-    normal-flow hero at the top of the unauthenticated landing page introducing
-    Verify, Organize, and Understand with workspace CTAs (`/sign-up` and
-    `#receipt-journey`). Uses Three.js `WebGLRenderer` + `CSS3DRenderer` with
+  - **Split ivory three-card 3D hero (`three-card-hero.tsx`, `three-card-scene.ts`)**:
+    normal-flow desktop split (~42% copy / ~58% 3D cards) directly on warm ivory
+    introducing Verify, Organize, and Understand with workspace CTAs (`/sign-up`,
+    `#receipt-journey`) and a secondary `<details>` payment-code disclosure
+    (`/pay/[code]`). Uses Three.js `WebGLRenderer` + `CSS3DRenderer` with
     React-safe DOM handoff, an automatic 24-second card sequence, interruptible
     manual switching that plays the incoming card's counters at natural reading
     pace without rewinding the outgoing card, fine-pointer parallax, CSS3D
     fallback when WebGL is unavailable, and offscreen/hidden-tab suspension.
-  - **Contained receipt Journey (`journey-experience.tsx`, `journey-scene.ts`)**:
-    relocated below `#how-it-works` and `#trust-boundary` at `#receipt-journey`.
-    Uses a section-contained `position: sticky` stage (~2.15 viewport heights on
-    desktop; compact direct chapter controls on mobile) so its canvas, captions,
-    and controls never overlap adjacent sections. Heavy WebGL initialization is
-    deferred via `IntersectionObserver` until the section approaches the
-    viewport. Preserves curved cubic Bézier camera paths, staggered receipt
-    travel with GPU morph-target paper flex, damped spring turning (`mass: 1,
-    stiffness: 100, damping: 10`), an illustrative manual-review stamp whose
-    settled ink bakes into the receipt texture, interruptible archive fanning,
-    interactive ledger bar selection, and studio PMREM lighting recovery after
-    WebGL context restoration. One explicit Lenis instance is owned by Journey
-    on desktop (disabled on mobile and under reduced motion).
-- `prefers-reduced-motion: reduce` disables Lenis smooth scrolling, pauses the
-  hero loop at completed card states, removes ambient/spring/stamp motion, and
-  switches chapter navigation and state updates to immediate transitions while
-  keeping all text and controls usable.
+  - **Full-width scroll-driven Journey footer (`journey-experience.tsx`, `journey-scene.ts`)**:
+    edge-to-edge forest `<footer>` at `#receipt-journey` serving as the page's
+    only footer. Uses native document scrolling (no wheel interception or Lenis)
+    across a `240svh` sticky stage on desktop viewports where the complete stage
+    fits (`usableHeight >= 600px`), mapping one normalized progress value `[0..1]`
+    through receipt hold (0–12%), receipt-to-archive (12–42%), archive hold
+    (42–52%), archive-to-ledger (52–82%), and settled ledger + closing footer
+    composition (82–100%). Automatically falls back to a normal-flow layout on
+    short landscape viewports, high zoom, mobile (`<= 860px`), WebGL failure,
+    and `prefers-reduced-motion: reduce`. Heavy WebGL initialization starts
+    early via `IntersectionObserver` (`rootMargin: "600px 0px"`). Preserves
+    curved cubic Bézier camera paths, staggered receipt travel with GPU
+    morph-target paper flex, damped spring turning (`mass: 1, stiffness: 100,
+    damping: 10`), an illustrative manual-review stamp whose settled ink bakes
+    into the receipt texture, interruptible archive fanning, interactive ledger
+    bar selection, and studio PMREM lighting recovery after WebGL context
+    restoration.
+- `prefers-reduced-motion: reduce` switches Journey to normal-flow presentation,
+  pauses the hero loop at completed card states, removes ambient/spring/stamp
+  motion, and switches chapter navigation and state updates to immediate
+  transitions while keeping all text and controls usable.
 - No parallax, autoplay, or looping motion in merchant app workspaces other
   than loading skeletons.
 

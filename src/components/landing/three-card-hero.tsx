@@ -238,61 +238,64 @@ export function ThreeCardHero() {
   return (
     <section className={styles.hero} id="hero" aria-labelledby="hero-title">
       <div className={styles.heroWrap}>
-        <div className={styles.heroCopy}>
-          <p className={styles.intro}>Verify. Organize. Understand.</p>
-          <h1 id="hero-title" className={styles.heroTitle}>
-            Every detail, in perspective.
-          </h1>
-          <p className={styles.description}>
-            Create ETB payment requests, review customer references, and keep every recorded total
-            grounded in your merchant ledger.
-          </p>
-          <div className={styles.heroActions}>
-            <Link className={styles.primaryCta} href="/sign-up">
-              <span>Start workspace</span>
-              <ArrowRightIcon size={17} />
-            </Link>
-            <Link className={styles.secondaryCta} href="/sign-in">
-              Sign in
-            </Link>
-          </div>
-          <form
-            className={styles.codeBar}
-            onSubmit={handlePaymentCodeSubmit}
-            aria-label="Go to a customer payment request"
-          >
-            <label className={styles.codeLabel} htmlFor="hero-payment-code">
-              Have a payment code?
-            </label>
-            <div className={styles.codeInputGroup}>
-              <input
-                id="hero-payment-code"
-                name="paymentCode"
-                type="text"
-                inputMode="text"
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="Enter code"
-                value={paymentCode}
-                onChange={(event) => setPaymentCode(event.target.value)}
-                className={styles.codeInput}
-              />
-              <button type="submit" className={styles.codeSubmit} disabled={!sanitizedPaymentCode}>
-                <span>Pay</span>
-                <ArrowRightIcon size={15} />
-              </button>
+        <div className={styles.heroSplit}>
+          <div className={styles.heroCopy}>
+            <h1 id="hero-title" className={styles.heroTitle}>
+              Every detail, in perspective.
+            </h1>
+            <p className={styles.description}>
+              Collect customer payment references and private receipts, organize linked records, and
+              review every detail in your merchant ledger.
+            </p>
+            <div className={styles.heroActions}>
+              <Link className={styles.primaryCta} href="/sign-up">
+                Start workspace
+              </Link>
+              <a className={styles.secondaryCta} href="#receipt-journey">
+                Explore the journey
+              </a>
             </div>
-          </form>
-          <p className={styles.honesty}>
-            <UserIcon size={14} />
-            <span>Manual confirmation stays separate from provider verification.</span>
-          </p>
-        </div>
+            <details className={styles.codeDisclosure}>
+              <summary className={styles.codeSummary}>Have a payment code?</summary>
+              <form
+                className={styles.codeBar}
+                onSubmit={handlePaymentCodeSubmit}
+                aria-label="Go to a customer payment request"
+              >
+                <label className="sr-only" htmlFor="hero-payment-code">
+                  Payment request code
+                </label>
+                <input
+                  id="hero-payment-code"
+                  name="paymentCode"
+                  type="text"
+                  inputMode="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Enter payment code"
+                  value={paymentCode}
+                  onChange={(event) => setPaymentCode(event.target.value)}
+                  className={styles.codeInput}
+                />
+                <button
+                  type="submit"
+                  className={styles.codeSubmit}
+                  disabled={!sanitizedPaymentCode}
+                >
+                  <span>Open request</span>
+                  <ArrowRightIcon size={15} />
+                </button>
+              </form>
+            </details>
+            <p className={styles.honesty}>
+              <UserIcon size={14} />
+              <span>Receipts support your review; only a connected provider marks settlement.</span>
+            </p>
+          </div>
 
-        <div className={styles.showcaseFrame}>
           <div className={styles.showcase}>
             <div className={styles.sceneTop}>
-              <span className={styles.liveLabel}>Three pillars, brought to life.</span>
+              <span className={styles.liveLabel}>Verify, organize, understand</span>
               <span className={styles.sampleLabel}>Illustrative workflow</span>
             </div>
 
@@ -568,43 +571,44 @@ export function ThreeCardHero() {
               </span>
             </div>
           </div>
-          <div
-            className={styles.conceptTabs}
-            id="hero-concepts"
-            role="group"
-            aria-label="Choose a pillar to explore"
-          >
-            {HERO_CONCEPTS.map(({ index, id, title, description, icon: Icon }) => (
-              <button
-                key={id}
-                className={styles.conceptTab}
-                type="button"
-                data-hero-concept={index}
-                aria-pressed={activeConcept === index}
-                aria-controls="hero-stage hero-scene-description"
-                onClick={() => handleSelectConcept(index)}
-              >
-                <span className={styles.tabHeading}>
-                  <Icon size={18} strokeWidth={1.6} />
-                  {title}
-                </span>
-                <span className={styles.tabDescription}>{description}</span>
-              </button>
-            ))}
-          </div>
+        </div>
 
-          <div className={styles.sceneCaption}>
-            <p
-              id="hero-scene-description"
-              className={styles.sceneCaptionText}
-              aria-live={announceCaption ? "polite" : "off"}
+        <div
+          className={styles.conceptTabs}
+          id="hero-concepts"
+          role="group"
+          aria-label="Choose a pillar to explore"
+        >
+          {HERO_CONCEPTS.map(({ index, id, title, description, icon: Icon }) => (
+            <button
+              key={id}
+              className={styles.conceptTab}
+              type="button"
+              data-hero-concept={index}
+              aria-pressed={activeConcept === index}
+              aria-controls="hero-stage hero-scene-description"
+              onClick={() => handleSelectConcept(index)}
             >
-              {currentConcept.caption}
-            </p>
-            <span className={styles.disclosure}>
-              Fictional examples. No bank verification or connection.
-            </span>
-          </div>
+              <span className={styles.tabHeading}>
+                <Icon size={18} strokeWidth={1.6} />
+                {title}
+              </span>
+              <span className={styles.tabDescription}>{description}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className={styles.sceneCaption}>
+          <p
+            id="hero-scene-description"
+            className={styles.sceneCaptionText}
+            aria-live={announceCaption ? "polite" : "off"}
+          >
+            {currentConcept.caption}
+          </p>
+          <span className={styles.disclosure}>
+            Fictional examples. No bank verification or connection.
+          </span>
         </div>
       </div>
     </section>

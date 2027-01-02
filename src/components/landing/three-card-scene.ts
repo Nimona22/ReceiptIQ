@@ -249,10 +249,10 @@ export function mountThreeCardScene(
       alpha: true,
       powerPreference: "default",
     });
-    renderer.setClearColor(0x103d30, 0);
+    renderer.setClearColor(0xfff9ed, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
+    renderer.toneMappingExposure = 1.04;
     renderer.domElement.setAttribute("aria-hidden", "true");
     renderer.domElement.style.position = "absolute";
     renderer.domElement.style.inset = "0";
@@ -287,12 +287,12 @@ export function mountThreeCardScene(
   updateRendererMode(graphicsActive ? "webgl" : "css-fallback");
   stage.append(htmlRenderer.domElement);
 
-  webScene.add(new THREE.HemisphereLight(0xfff9ed, 0x16472e, 2.5));
-  const keyLight = new THREE.DirectionalLight(0xfff7df, 3.3);
+  webScene.add(new THREE.HemisphereLight(0xfffdf7, 0x8ea393, 2.2));
+  const keyLight = new THREE.DirectionalLight(0xfff9ed, 2.6);
   keyLight.position.set(-300, 500, 850);
   webScene.add(keyLight);
-  const rimLight = new THREE.DirectionalLight(0xbad9ba, 1.5);
-  rimLight.position.set(450, -100, 350);
+  const rimLight = new THREE.DirectionalLight(0x9fb8a5, 1.4);
+  rimLight.position.set(450, -120, 350);
   webScene.add(rimLight);
 
   const states: CardPose[] = CONFIGURATIONS.map((poses) => ({ ...poses[0] }));
@@ -301,11 +301,11 @@ export function mountThreeCardScene(
 
   const objects = cards.map((face, index) => {
     const material = new THREE.MeshPhysicalMaterial({
-      color: index === 1 ? 0x194b3a : 0xfff9ed,
-      roughness: index === 1 ? 0.5 : 0.76,
+      color: index === 1 ? 0x194b3a : 0xe5ddc9,
+      roughness: index === 1 ? 0.52 : 0.72,
       metalness: 0.02,
-      clearcoat: index === 1 ? 0.16 : 0.04,
-      clearcoatRoughness: 0.6,
+      clearcoat: index === 1 ? 0.16 : 0.05,
+      clearcoatRoughness: 0.58,
     });
     materials.push(material);
     const mesh = new THREE.Mesh(geometry, material);
@@ -483,9 +483,9 @@ export function mountThreeCardScene(
     lastDpr = dpr;
     camera.aspect = width / height;
     const faceWidth = Math.min(
-      width * (narrow.matches ? 0.84 : 0.46),
-      ((height - 56) * 400) / 520,
-      332,
+      width * (narrow.matches ? 0.82 : 0.56),
+      ((height - 44) * 400) / 520,
+      356,
     );
     const cameraDistance =
       (400 * height) / (2 * faceWidth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
