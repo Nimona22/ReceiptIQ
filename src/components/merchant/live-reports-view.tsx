@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import {
   BanknoteIcon,
@@ -13,9 +13,9 @@ import {
   UserCheckIcon,
 } from "@/components/icons";
 import { EmptyState } from "@/components/ui/empty-state";
-import { formatMoneyMinor, getApiErrorMessage } from "@/lib/payments/format";
+import { formatMoneyMinor } from "@/lib/payments/format";
 import type { LiveMerchantContext } from "@/lib/payments/server-page";
-import type { PaginatedResult, ReportsSummaryDTO } from "@/lib/payments/service";
+import type { ReportsSummaryDTO } from "@/lib/payments/service";
 import {
   buildReportsSummaryQuery,
   formatReportFilterSummary,
@@ -23,6 +23,7 @@ import {
   hasActiveReportFilters,
   type ReportFilterValues,
 } from "@/lib/reports/query";
+import { ReportsSummaryRequester } from "@/lib/reports/summary-request";
 
 type DatePreset = "all_time" | "this_month" | "last_30_days" | "this_year";
 
@@ -71,54 +72,52 @@ export function LiveReportsView({ context }: { context: LiveMerchantContext }) {
   const [error, setError] = useState<string | null>(null);
   const [filterError, setFilterError] = useState<string | null>(null);
 
-  const load = useCallback(async (filtersToApply: ReportFilterValues) => {
-    const built = buildReportsSummaryQuery(filtersToApply);
-    if (!built.ok) {
-      setFilterError(built.message);
-      return;
-    }
+  const requesterRef = useRef<ReportsSummaryRequester | null>(null);
+  if (requesterRef.current === null) {
+    requesterRef.current = new ReportsSummaryRequester();
+  }
+  const requester = requesterRef.current;
 
-    setFilterError(null);
-    setLoading(true);
-    setError(null);
-    try {
-      const summaryUrl = built.queryString
-        ? `/api/reports/summary?${built.queryString}`
-        : "/api/reports/summary";
-
-      const [summaryRes, pendingRes] = await Promise.all([
-        fetch(summaryUrl, { cache: "no-store" }),
-        fetch("/api/payment-submissions?status=pending_review&page=1&pageSize=1", {
-          cache: "no-store",
-        }),
-      ]);
-
-      const [summaryJson, pendingJson] = await Promise.all([
-        summaryRes.json().catch(() => null),
-        pendingRes.json().catch(() => null),
-      ]);
-
-      if (!summaryRes.ok) {
-        setSummary(null);
-        setError(getApiErrorMessage(summaryJson, "We couldn't load the financial summary."));
+  const load = useCallback(
+    async (filtersToApply: ReportFilterValues) => {
+      const built = buildReportsSummaryQuery(filtersToApply);
+      if (!built.ok) {
+        setFilterError(built.message);
         return;
       }
 
-      setSummary(summaryJson as ReportsSummaryDTO);
-      if (pendingRes.ok) {
-        setPendingCount((pendingJson as PaginatedResult<unknown>).total);
-      }
-    } catch {
-      setSummary(null);
-      setError("We couldn't reach the server. Check your connection and try again.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      setFilterError(null);
+      setLoading(true);
+      setError(null);
+
+      await requester.load(built.queryString, {
+        onSuccess: (nextSummary, nextPendingCount) => {
+          setSummary(nextSummary);
+          if (nextPendingCount !== undefined) {
+            setPendingCount(nextPendingCount);
+          }
+        },
+        onError: (message) => {
+          setSummary(null);
+          setError(message);
+        },
+        onSettled: () => {
+          setLoading(false);
+        },
+      });
+    },
+    [requester],
+  );
 
   useEffect(() => {
     void load(appliedFilters);
   }, [appliedFilters, load]);
+
+  useEffect(() => {
+    return () => {
+      requester.cancel();
+    };
+  }, [requester]);
 
   function handleApplyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
