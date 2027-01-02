@@ -722,10 +722,11 @@ export function mountJourneyScene(
         : 1 + clampValue((y - second) / secondSpan, 0, 1);
 
     const remainingBelowViewportTop = journeyEndTop - y;
-    visible = remainingBelowViewportTop > 0 && y + window.innerHeight > first;
+    const headerClearance = mobileQuery.matches ? 80 : 100;
+    visible = remainingBelowViewportTop > headerClearance && y + window.innerHeight > first;
 
     const chromeOpacity = clampValue(
-      remainingBelowViewportTop / Math.max(1, window.innerHeight * 0.45),
+      (remainingBelowViewportTop - headerClearance) / Math.max(1, window.innerHeight * 0.4),
       0,
       1,
     );
