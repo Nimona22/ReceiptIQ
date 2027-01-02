@@ -248,7 +248,12 @@ export function JourneyExperience() {
               >
                 <p className={styles.chapterIndex}>Verify — the review table</p>
                 <h3 id="journey-verify-title" className={styles.chapterHeading}>
-                  <span>Inspect the</span> <span>receipt first.</span>
+                  <span>
+                    <span data-text-line>Inspect the</span>
+                  </span>{" "}
+                  <span>
+                    <span data-text-line>receipt first.</span>
+                  </span>
                 </h3>
                 <p className={styles.description}>
                   Follow one submitted reference from the review table. Stamp an illustrative manual
@@ -291,7 +296,12 @@ export function JourneyExperience() {
               >
                 <p className={styles.chapterIndex}>Organize — the living archive</p>
                 <h3 id="journey-organize-title" className={styles.chapterHeading}>
-                  <span>File the</span> <span>whole trail.</span>
+                  <span>
+                    <span data-text-line>File the</span>
+                  </span>{" "}
+                  <span>
+                    <span data-text-line>whole trail.</span>
+                  </span>
                 </h3>
                 <p className={styles.description}>
                   The same receipt travels into the hinged archive beside its request and review
@@ -329,7 +339,12 @@ export function JourneyExperience() {
               >
                 <p className={styles.chapterIndex}>Understand — the unfolding ledger</p>
                 <h3 id="journey-understand-title" className={styles.chapterHeading}>
-                  <span>Watch the ledger</span> <span>add up.</span>
+                  <span>
+                    <span data-text-line>Watch the ledger</span>
+                  </span>{" "}
+                  <span>
+                    <span data-text-line>add up.</span>
+                  </span>
                 </h3>
                 <p className={styles.description}>
                   Open the bound ledger to see how each manually confirmed record contributes to the

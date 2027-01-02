@@ -176,6 +176,15 @@ and pay/status panels tighten padding.
     manual switching that plays the incoming card's counters at natural reading
     pace without rewinding the outgoing card, fine-pointer parallax, CSS3D
     fallback when WebGL is unavailable, and offscreen/hidden-tab suspension.
+    External text uses the isolated `HeroTextMotion` helper: measured visual
+    headline lines rise through masks for 550ms with 70ms stagger (620ms for the
+    current two lines), while the supporting paragraph fades from 2px blur over
+    300ms after 120ms, using the existing hero ease-out. A pre-paint initializer
+    preserves natural text layout and one accessible heading; decorative lines
+    live in an inert, aria-hidden shadow layer and are removed afterward. Late
+    fonts/initialization, reduced motion, and unavailable JavaScript retain
+    immediately readable source text. Resize, scroll, font loading, visibility
+    changes, and unmount cancel the entrance without replay. Card timing is independent.
   - **Full-width scroll-driven Journey footer (`journey-experience.tsx`, `journey-scene.ts`)**:
     edge-to-edge forest `<footer>` at `#receipt-journey` serving as the page's
     only footer. Uses native document scrolling (no wheel interception or Lenis)
@@ -193,6 +202,12 @@ and pay/status panels tighten padding.
     into the receipt texture, interruptible archive fanning, interactive ledger
     bar selection, and studio PMREM lighting recovery after WebGL context
     restoration.
+    Only external chapter-heading lines move through masks, derived directly
+    from the existing story/copy transition progress; headings settle throughout
+    the holds and reverse without queued tweens. Parent-copy translation is
+    removed so descriptions and controls stay in place. Mobile/normal-flow and
+    reduced-motion headings display their selected state immediately. Scroll
+    length, chapter thresholds, geometry, camera paths, and scene behavior are unchanged.
 - `prefers-reduced-motion: reduce` switches Journey to normal-flow presentation,
   pauses the hero loop at completed card states, removes ambient/spring/stamp
   motion, and switches chapter navigation and state updates to immediate

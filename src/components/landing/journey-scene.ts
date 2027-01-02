@@ -87,6 +87,7 @@ export type JourneyController = {
 
 type CopyTrack = {
   element: HTMLElement;
+  headingLines: HTMLElement[];
   opacity: number;
   offset: number;
   interactive: boolean | null;
@@ -231,6 +232,7 @@ export function mountJourneyScene(
 
   const copies: CopyTrack[] = copyElements.map((element) => ({
     element,
+    headingLines: Array.from(element.querySelectorAll<HTMLElement>("[data-text-line]")),
     opacity: -1,
     offset: -100,
     interactive: null,
@@ -913,6 +915,7 @@ export function mountJourneyScene(
           copy.element.style.opacity = String(opacity);
           copy.element.style.visibility = isCurrent ? "visible" : "hidden";
           copy.element.style.removeProperty("transform");
+          copy.headingLines.forEach((line) => line.style.removeProperty("transform"));
           copy.opacity = opacity;
           copy.offset = 0;
         }
@@ -924,14 +927,18 @@ export function mountJourneyScene(
       }
 
       const opacity = 1 - phaseProgress(Math.abs(story - index), 0.14, 0.46);
-      const offset = clampValue(index - story, -1, 1) * 14;
+      // One reversible pose from the existing story, settled throughout each
+      // chapter's hold. Only the masked heading moves; supporting copy stays put.
+      const offset = Math.sign(index - story) * (1 - opacity) * 115;
       if (Math.abs(copy.opacity - opacity) > 0.001) {
         copy.element.style.opacity = String(opacity);
         copy.element.style.visibility = opacity > 0.001 ? "visible" : "hidden";
         copy.opacity = opacity;
       }
-      if (Math.abs(copy.offset - offset) > 0.01) {
-        copy.element.style.transform = `translate3d(0, ${offset}px, 0)`;
+      if (copy.offset !== offset) {
+        copy.headingLines.forEach((line) => {
+          line.style.transform = `translateY(${offset}%)`;
+        });
         copy.offset = offset;
       }
       const interactive = index === active && opacity > 0.5;
@@ -1231,6 +1238,7 @@ export function mountJourneyScene(
       copy.element.style.removeProperty("opacity");
       copy.element.style.removeProperty("visibility");
       copy.element.style.removeProperty("transform");
+      copy.headingLines.forEach((line) => line.style.removeProperty("transform"));
       copy.element.inert = false;
     }
   }
@@ -1327,6 +1335,7 @@ export function mountJourneyScene(
       copy.element.style.removeProperty("opacity");
       copy.element.style.removeProperty("visibility");
       copy.element.style.removeProperty("transform");
+      copy.headingLines.forEach((line) => line.style.removeProperty("transform"));
       copy.element.inert = false;
     }
   }

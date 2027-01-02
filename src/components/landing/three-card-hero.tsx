@@ -22,6 +22,7 @@ import type {
   ThreeCardRendererMode,
 } from "./three-card-scene";
 import styles from "./three-card-hero.module.css";
+import { HeroTextMotion } from "./text-motion";
 
 declare global {
   interface Window {
@@ -240,13 +241,15 @@ export function ThreeCardHero() {
       <div className={styles.heroWrap}>
         <div className={styles.heroCopy}>
           <p className={styles.intro}>Verify. Organize. Understand.</p>
-          <h1 id="hero-title" className={styles.heroTitle}>
-            Every detail, in perspective.
-          </h1>
-          <p className={styles.description}>
-            Create ETB payment requests, review customer references, and keep every recorded total
-            grounded in your merchant ledger.
-          </p>
+          <HeroTextMotion>
+            <h1 id="hero-title" className={styles.heroTitle}>
+              Every detail, in perspective.
+            </h1>
+            <p className={styles.description}>
+              Create ETB payment requests, review customer references, and keep every recorded total
+              grounded in your merchant ledger.
+            </p>
+          </HeroTextMotion>
           <div className={styles.heroActions}>
             <Link className={styles.primaryCta} href="/sign-up">
               <span>Start workspace</span>

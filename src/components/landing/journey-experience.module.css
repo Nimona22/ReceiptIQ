@@ -232,7 +232,6 @@
 .chapterCopy {
   grid-area: 1 / 1;
   min-width: 0;
-  will-change: transform, opacity;
 }
 
 /* Before runtime initialization (idle / loading / no-JS), show only the active chapter copy cleanly. */
@@ -287,6 +286,10 @@
 
 .chapterHeading span {
   display: block;
+}
+
+.chapterHeading > span {
+  clip-path: inset(-0.14em -0.08em);
 }
 
 .description {
@@ -785,6 +788,9 @@
   .chapterHeading span {
     display: inline;
   }
+  .chapterHeading > span {
+    clip-path: none;
+  }
   .description {
     font-size: 0.875rem;
     margin: 10px 0 14px;
@@ -835,6 +841,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .chapterHeading [data-text-line] {
+    transform: none !important;
+  }
   .journeyRoot {
     min-height: auto;
   }
