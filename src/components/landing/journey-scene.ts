@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { gsap } from "gsap";
-import Lenis from "lenis";
 import {
   clampValue,
   dampValue,
@@ -66,7 +65,6 @@ export type JourneyDebugState = {
   averageDelta: number;
   size: { width: number; height: number };
   dpr: number;
-  scrollRange: { start: number; end: number };
 };
 
 export type JourneyController = {
@@ -203,15 +201,6 @@ function disposeObjectTree(root: THREE.Object3D): void {
   });
 }
 
-function measureHeaderHeight(): number {
-  const header = document.querySelector<HTMLElement>(".landing-header");
-  if (header) {
-    const height = header.getBoundingClientRect().height;
-    if (height > 0) return height;
-  }
-  return window.matchMedia("(max-width: 760px)").matches ? 64 : 76;
-}
-
 export function mountJourneyScene(
   elements: JourneySceneElements,
   callbacks: JourneySceneCallbacks,
@@ -268,7 +257,6 @@ export function mountJourneyScene(
   let stampMark: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshPhysicalMaterial> | null = null;
   let textureFactory: JourneyTextureFactory | null = null;
   let environmentTarget: THREE.WebGLRenderTarget | null = null;
-  let lenis: Lenis | null = null;
 
   let lastTime = 0;
   let elapsed = 0;
@@ -298,8 +286,6 @@ export function mountJourneyScene(
   let dragMoved = false;
   let knownReduced = reduced.matches;
   let contextLost = false;
-  let scrollStart = 0;
-  let scrollEnd = 1;
   let frameDelta = 0;
   let lastDelta = 0;
   let reviewTimeline: gsap.core.Timeline | null = null;
@@ -708,31 +694,6 @@ export function mountJourneyScene(
     previous?.dispose();
   }
 
-  function measureLayout(): void {
-    const headerHeight = measureHeaderHeight();
-    root.style.setProperty("--journey-header-height", `${headerHeight}px`);
-    const rect = root.getBoundingClientRect();
-    const rootTop = rect.top + window.scrollY;
-    const rootBottom = rect.bottom + window.scrollY;
-    scrollStart = Math.max(0, Math.round(rootTop - headerHeight));
-    scrollEnd = Math.max(scrollStart + 1, Math.round(rootBottom - window.innerHeight));
-  }
-
-  function readScroll(): void {
-    if (mobileQuery.matches) {
-      // Mobile uses direct chapter controls in a compact container without a multi-viewport scroll track.
-      dirty = true;
-      return;
-    }
-    const span = Math.max(1, scrollEnd - scrollStart);
-    targetStory = clampValue(((window.scrollY - scrollStart) / span) * 2, 0, 2);
-
-    if (reduced.matches) {
-      story = targetStory;
-    }
-    dirty = true;
-  }
-
   function updateScene(delta: number): void {
     if (!ready || !book || !frontHinge || !assembly || !camera || !chart) return;
 
@@ -861,8 +822,8 @@ export function mountJourneyScene(
 
     cameraPaths[segmentIndex].getPoint(t, cameraPosition);
     const factor = mobileQuery.matches
-      ? clampValue(1.08 / camera.aspect, 0.85, 1.35)
-      : Math.max(1.17, 1.02 / camera.aspect);
+      ? clampValue(1.05 / camera.aspect, 0.85, 1.3)
+      : clampValue(Math.max(1.02, 0.96 / camera.aspect), 0.95, 1.32);
     camera.position.copy(cameraPosition).multiplyScalar(factor * (1 + arrival * 0.035));
     cameraTarget.set(
       lerpValue(a.look[0], b.look[0], t),
@@ -872,7 +833,7 @@ export function mountJourneyScene(
     camera.lookAt(cameraTarget);
 
     if (progressLine) {
-      progressLine.style.transform = `scaleX(${story / 2})`;
+      progressLine.style.transform = `scaleX(${(story + 1) / 3})`;
     }
 
     setActiveChapter(clampValue(Math.round(story), 0, 2) as 0 | 1 | 2);
@@ -880,7 +841,7 @@ export function mountJourneyScene(
     if (root.dataset.journeyReady !== "true") return;
 
     copies.forEach((copy, index) => {
-      if (mobileQuery.matches) {
+      if (reduced.matches || mobileQuery.matches) {
         const isCurrent = index === active;
         const opacity = isCurrent ? 1 : 0;
         if (copy.opacity !== opacity) {
@@ -898,14 +859,14 @@ export function mountJourneyScene(
       }
 
       const opacity = 1 - phaseProgress(Math.abs(story - index), 0.14, 0.46);
-      const offset = reduced.matches ? 0 : clampValue(index - story, -1, 1) * 18;
+      const offset = clampValue(index - story, -1, 1) * 12;
       if (Math.abs(copy.opacity - opacity) > 0.001) {
         copy.element.style.opacity = String(opacity);
         copy.element.style.visibility = opacity > 0.001 ? "visible" : "hidden";
         copy.opacity = opacity;
       }
       if (Math.abs(copy.offset - offset) > 0.01) {
-        copy.element.style.transform = `translate3d(0, calc(-50% + ${offset}px), 0)`;
+        copy.element.style.transform = `translate3d(0, ${offset}px, 0)`;
         copy.offset = offset;
       }
       const interactive = index === active && opacity > 0.5;
@@ -918,7 +879,6 @@ export function mountJourneyScene(
 
   function resize(): void {
     if (!renderer || !camera) return;
-    measureLayout();
 
     for (const copy of copies) {
       copy.offset = -100;
@@ -927,7 +887,6 @@ export function mountJourneyScene(
 
     const width = world.clientWidth;
     const height = world.clientHeight;
-    readScroll();
     if (!width || !height || (width === previousWidth && height === previousHeight)) return;
     previousWidth = width;
     previousHeight = height;
@@ -937,29 +896,12 @@ export function mountJourneyScene(
       Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(2700000 / (width * height))),
     );
     renderer.setSize(width, height, false);
-    readScroll();
     dirty = true;
-  }
-
-  function setupScrolling(): void {
-    if (reduced.matches || mobileQuery.matches) {
-      lenis?.destroy();
-      lenis = null;
-    } else if (!lenis) {
-      lenis = new Lenis({
-        autoRaf: false,
-        smoothWheel: true,
-        syncTouch: false,
-        anchors: false,
-        lerp: 0.1,
-      });
-    }
   }
 
   function syncMotionPreference(): void {
     if (knownReduced === reduced.matches) return;
     knownReduced = reduced.matches;
-    setupScrolling();
     story = targetStory;
     targetTilt = 0;
     tilt = 0;
@@ -985,34 +927,12 @@ export function mountJourneyScene(
   }
 
   function goToChapter(index: 0 | 1 | 2, immediate = false): void {
-    if (mobileQuery.matches) {
-      targetStory = index;
-      if (immediate || reduced.matches) {
-        story = index;
-      }
-      setActiveChapter(index);
-      dirty = true;
-      return;
-    }
-
-    measureLayout();
-    const span = Math.max(1, scrollEnd - scrollStart);
-    const targetTop = Math.round(scrollStart + (span * index) / 2);
-
-    if (lenis && !reduced.matches) {
-      lenis.scrollTo(targetTop, {
-        duration: JOURNEY_MOTION.navigation,
-        easing: gsap.parseEase("power3.inOut"),
-        immediate,
-      });
-    } else {
-      window.scrollTo({ top: targetTop, behavior: "instant" });
-    }
+    targetStory = index;
     if (immediate || reduced.matches) {
       story = index;
-      targetStory = index;
-      dirty = true;
     }
+    setActiveChapter(index);
+    dirty = true;
   }
 
   function selectRecord(index: 0 | 1 | 2): void {
@@ -1251,7 +1171,7 @@ export function mountJourneyScene(
       visible: inViewport,
       turn,
       turnVelocity,
-      lenis: Boolean(lenis),
+      lenis: false,
       intro: actions.intro,
       paperBend: papers.map((item) => item.face.morphTargetInfluences?.[0] ?? 0),
       paperPositions: papers.map((item) => item.group.position.toArray()),
@@ -1260,7 +1180,6 @@ export function mountJourneyScene(
       averageDelta: frameDelta,
       size: { width: world.clientWidth, height: world.clientHeight },
       dpr: renderer.getPixelRatio(),
-      scrollRange: { start: scrollStart, end: scrollEnd },
     };
   }
 
@@ -1281,9 +1200,6 @@ export function mountJourneyScene(
       cleanups[i]?.();
     }
     cleanups.length = 0;
-
-    lenis?.destroy();
-    lenis = null;
 
     environmentTarget?.dispose();
     environmentTarget = null;
@@ -1309,7 +1225,6 @@ export function mountJourneyScene(
     delete root.dataset.journeyReady;
     delete root.dataset.chapter;
     delete world.dataset.renderer;
-    root.style.removeProperty("--journey-header-height");
     if (progressLine) {
       progressLine.style.removeProperty("transform");
     }
@@ -1408,8 +1323,6 @@ export function mountJourneyScene(
 
     ready = true;
     resize();
-    setupScrolling();
-    readScroll();
     updateScene(0.016);
 
     await renderer.compileAsync(scene, camera);
@@ -1458,17 +1371,13 @@ export function mountJourneyScene(
     cleanups.push(() => visibilityObserver.disconnect());
 
     const onWindowResize = () => {
-      setupScrolling();
       resize();
-      readScroll();
     };
     window.addEventListener("resize", onWindowResize, { passive: true });
-    window.addEventListener("scroll", readScroll, { passive: true });
     reduced.addEventListener("change", syncMotionPreference);
     mobileQuery.addEventListener("change", onWindowResize);
     cleanups.push(() => {
       window.removeEventListener("resize", onWindowResize);
-      window.removeEventListener("scroll", readScroll);
       reduced.removeEventListener("change", syncMotionPreference);
       mobileQuery.removeEventListener("change", onWindowResize);
     });
@@ -1513,7 +1422,6 @@ export function mountJourneyScene(
     const tick = (time: number) => {
       if (disposed || document.hidden) return;
       syncMotionPreference();
-      lenis?.raf(time * 1000);
       const delta = lastTime ? Math.min(0.05, time - lastTime) : 0.016;
       lastTime = time;
 

@@ -137,16 +137,14 @@ describe("ReceiptIQ combined landing page (ThreeCardHero + contained Journey)", 
     const journeyScene = readSource("src/components/landing/journey-scene.ts");
     const journeyCss = readSource("src/components/landing/journey-experience.module.css");
 
-    // Journey stage is sticky-contained, never viewport-fixed.
-    assert.match(journeyCss, /position:\s*sticky/);
-    assert.doesNotMatch(journeyCss, /position:\s*fixed/);
-
-    // Relocated Journey computes chapter 0 from its own scrollStart, never hardcoded page top 0.
+    // Journey footer is a normal-flow bounded card (never viewport-fixed or sticky scroll-locked).
+    assert.doesNotMatch(journeyCss, /position:\s*(?:fixed|sticky)/);
+    assert.doesNotMatch(journeyScene, /from ["']lenis["']/);
     assert.doesNotMatch(journeyScene, /index === 0 \? 0\s*:/);
-    assert.match(journeyScene, /scrollStart/);
 
-    // Heavy Journey runtime import is deferred behind IntersectionObserver.
+    // Heavy Journey runtime import is initialized early via IntersectionObserver before entering view.
     assert.match(journeyUi, /IntersectionObserver/);
+    assert.match(journeyUi, /rootMargin:\s*"600px 0px"/);
     assert.match(journeyUi, /shouldLoadRuntime/);
     assert.match(journeyUi, /import\("\.\/journey-scene"\)/);
 
