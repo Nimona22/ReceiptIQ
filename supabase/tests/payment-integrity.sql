@@ -7,6 +7,8 @@ declare
   shop uuid;
   code text;
   evidence text;
+  foreign_code text;
+  before_rejected jsonb;
   submission uuid;
   retry record;
 begin
@@ -22,9 +24,36 @@ begin
   insert into public.payment_requests (merchant_id, description, amount_minor, created_by)
     values (shop, 'Fictional sale', 12501, owner_id) returning public_code into code;
   evidence := 'requests/' || code || '/' || gen_random_uuid() || '.png';
+  insert into public.payment_requests (merchant_id, description, amount_minor, created_by)
+    values (shop, 'Another fictional sale', 12501, owner_id) returning public_code into foreign_code;
+
+  reset role;
+  select jsonb_build_object(
+    'requests', (select jsonb_agg(to_jsonb(r) order by id) from public.payment_requests r),
+    'submissions', (select jsonb_agg(to_jsonb(s) order by id) from public.payment_submissions s),
+    'transactions', (select jsonb_agg(to_jsonb(t) order by id) from public.transactions t),
+    'audits', (select jsonb_agg(to_jsonb(a) order by id) from public.audit_events a)
+  ) into before_rejected;
 
   set local role anon;
   perform set_config('request.jwt.claim.sub', '', true);
+  begin
+    perform public.submit_payment_reference(code, 'Test', 'CI-FOREIGN', 12501, 'ETB',
+      'requests/' || foreign_code || '/' || gen_random_uuid() || '.png', 'ci-foreign');
+    raise exception 'Public RPC accepted evidence belonging to another request';
+  exception when invalid_parameter_value then null;
+  end;
+  reset role;
+  if before_rejected is distinct from jsonb_build_object(
+    'requests', (select jsonb_agg(to_jsonb(r) order by id) from public.payment_requests r),
+    'submissions', (select jsonb_agg(to_jsonb(s) order by id) from public.payment_submissions s),
+    'transactions', (select jsonb_agg(to_jsonb(t) order by id) from public.transactions t),
+    'audits', (select jsonb_agg(to_jsonb(a) order by id) from public.audit_events a)
+  ) then
+    raise exception 'Rejected foreign evidence changed financial or audit records';
+  end if;
+
+  set local role anon;
   select submission_id into strict submission from public.submit_payment_reference(
     code, 'Test', 'CI-001', 12501, 'ETB', evidence, 'ci-retry');
 

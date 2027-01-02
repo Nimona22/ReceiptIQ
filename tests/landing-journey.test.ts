@@ -84,7 +84,8 @@ describe("ReceiptIQ combined landing page (ThreeCardHero + contained Journey)", 
     assert.doesNotMatch(landingPage, /^"use client"/m);
     assert.equal((landingPage.match(/<header\b/g) ?? []).length, 1);
     assert.equal((landingPage.match(/<main\b/g) ?? []).length, 1);
-    assert.equal((landingPage.match(/<footer\b/g) ?? []).length, 1);
+    assert.equal((landingPage.match(/<footer\b/g) ?? []).length, 0);
+    assert.equal((journeyUi.match(/<footer\b/g) ?? []).length, 1);
     assert.match(landingPage, /id="main-content"/);
     assert.match(landingPage, /id="how-it-works"/);
     assert.match(landingPage, /id="trust-boundary"/);
@@ -93,28 +94,31 @@ describe("ReceiptIQ combined landing page (ThreeCardHero + contained Journey)", 
     assert.match(landingPage, /href="\/sign-up"/);
     assert.match(landingPage, /No bank or payment-provider integration is connected\./);
 
-    // Approved vertical order inside <main>:
-    // ThreeCardHero -> #how-it-works -> #trust-boundary -> JourneyExperience -> closing CTA.
+    // Approved vertical order:
+    // ThreeCardHero -> merged (#how-it-works + #trust-boundary) -> JourneyExperience closing footer.
     const heroPos = landingPage.indexOf("<ThreeCardHero");
     const workflowPos = landingPage.indexOf('id="how-it-works"');
     const trustPos = landingPage.indexOf('id="trust-boundary"');
     const journeyPos = landingPage.indexOf("<JourneyExperience");
-    const closingPos = landingPage.indexOf('id="closing-cta-title"');
     assert.ok(heroPos > 0 && workflowPos > heroPos);
     assert.ok(trustPos > workflowPos);
     assert.ok(journeyPos > trustPos);
-    assert.ok(closingPos > journeyPos);
+    assert.doesNotMatch(landingPage, /landing-closing-band/);
 
     // Exactly one h1 across the composed landing page (in ThreeCardHero).
     assert.equal((landingPage.match(/<h1\b/g) ?? []).length, 0);
     assert.equal((heroUi.match(/<h1\b/g) ?? []).length, 1);
     assert.equal((journeyUi.match(/<h1\b/g) ?? []).length, 0);
     assert.match(journeyUi, /id="receipt-journey"/);
+    assert.match(journeyUi, /id="closing-cta-title"/);
+    assert.match(journeyUi, /href="#main-content"/);
     assert.match(journeyUi, /<h2\b/);
     assert.match(journeyUi, /<h3\b/);
 
-    // Explore action in top hero targets the lower Journey, and no Pause/Resume UI exists.
-    assert.match(heroUi, /href="#receipt-journey"/);
+    // Hero includes quick payment code routing and Sign in / Start workspace CTAs, with no Pause/Resume UI.
+    assert.match(heroUi, /href="\/sign-up"/);
+    assert.match(heroUi, /href="\/sign-in"/);
+    assert.match(heroUi, /\/pay\/\$\{encodeURIComponent/);
     assert.doesNotMatch(heroUi, /Pause|Resume/i);
     assert.doesNotMatch(journeyUi, /Pause|Resume/i);
 

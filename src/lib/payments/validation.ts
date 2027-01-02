@@ -127,11 +127,17 @@ export const evidenceObjectPathSchema = z.preprocess(
       MAX_EVIDENCE_PATH_LENGTH,
       `Evidence path must be ${MAX_EVIDENCE_PATH_LENGTH} characters or fewer.`,
     )
-    .refine((value) => !value.includes("..") && !value.startsWith("/"), {
-      message: "Invalid evidence object path.",
-    })
+    .regex(
+      /^requests\/[A-Za-z0-9_-]{1,64}\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(jpg|png|webp|pdf)$/,
+      "Invalid evidence object path.",
+    )
     .nullable(),
 );
+
+export function evidenceObjectPathBelongsToRequest(path: string, publicCode: string): boolean {
+  const parsed = evidenceObjectPathSchema.safeParse(path);
+  return parsed.success && parsed.data === path && path.split("/")[1] === publicCode;
+}
 
 export const evidenceContentTypeSchema = z.enum(ALLOWED_EVIDENCE_CONTENT_TYPES, {
   error: "Only JPEG, PNG, WebP images and PDF files are allowed.",

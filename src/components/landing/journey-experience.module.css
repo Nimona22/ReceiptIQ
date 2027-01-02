@@ -2,13 +2,13 @@
   position: relative;
   background: var(--forest);
   color: var(--ivory);
-  --focus: var(--coral);
+  --focus: var(--ivory);
   --journey-header-height: 76px;
   --journey-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --journey-sage: #c8ddd2;
   --journey-body: #d2e0d6;
   --journey-note: #c3d6c8;
-  min-height: calc(215svh - var(--journey-header-height));
+  min-height: calc(135svh - var(--journey-header-height));
   scroll-margin-top: var(--journey-header-height);
   isolation: isolate;
 }
@@ -21,9 +21,17 @@
   position: sticky;
   top: var(--journey-header-height);
   height: calc(100svh - var(--journey-header-height));
-  min-height: 540px;
+  min-height: 600px;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   isolation: isolate;
+}
+
+.stageMain {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .journeyRoot[data-journey-ready="fallback"] .stickyStage {
@@ -31,7 +39,11 @@
   top: auto;
   height: auto;
   min-height: auto;
-  padding-block: 48px 32px;
+  padding-top: 48px;
+}
+
+.journeyRoot[data-journey-ready="fallback"] .stageMain {
+  flex: none;
 }
 
 .storyTrack {
@@ -102,7 +114,7 @@
 
 .worldHint {
   position: absolute;
-  bottom: 84px;
+  bottom: 16px;
   left: 12%;
   color: rgb(200 221 210 / 82%);
   font-size: 0.75rem;
@@ -206,7 +218,7 @@
   font-size: 0.75rem;
   line-height: 1.6;
   color: var(--journey-sage);
-  margin: 0 0 18px;
+  margin: 0 0 12px;
 }
 
 .chapterIndex::before {
@@ -220,7 +232,7 @@
 .chapterHeading {
   font-family: var(--font-heading);
   font-weight: 500;
-  font-size: clamp(2.5rem, 4.2vw, 3.875rem);
+  font-size: clamp(2.125rem, 3.4vw, 3.125rem);
   line-height: 1.06;
   letter-spacing: -0.052em;
   margin: 0;
@@ -234,10 +246,10 @@
 
 .description {
   font-size: 0.9375rem;
-  line-height: 1.75;
+  line-height: 1.65;
   color: var(--journey-body);
   max-width: 36ch;
-  margin: 18px 0 22px;
+  margin: 14px 0 18px;
 }
 
 .actionRow {
@@ -329,9 +341,9 @@
 .income {
   font-family: var(--font-heading);
   font-weight: 500;
-  font-size: clamp(2.25rem, 3.8vw, 3.5rem);
+  font-size: clamp(2rem, 3.2vw, 2.875rem);
   letter-spacing: -0.05em;
-  margin: 16px 0 6px;
+  margin: 12px 0 4px;
   font-variant-numeric: tabular-nums;
   color: var(--ivory);
 }
@@ -355,7 +367,7 @@
 .recordPicks {
   display: flex;
   gap: 8px;
-  margin-top: 16px;
+  margin-top: 12px;
   max-width: 340px;
 }
 
@@ -393,32 +405,30 @@
   max-width: 36ch;
 }
 
-.chapterNav {
-  position: absolute;
-  left: clamp(24px, 4vw, 72px);
-  right: clamp(24px, 4vw, 72px);
-  bottom: 20px;
+.closingDock {
+  position: relative;
   z-index: 10;
+  flex-shrink: 0;
+  padding-inline: clamp(24px, 4vw, 72px);
+  background: linear-gradient(180deg, rgb(16 61 48 / 0%), rgb(16 61 48 / 96%) 18%);
+}
+
+.journeyRoot[data-journey-ready="fallback"] .closingDock {
+  margin-top: 28px;
+  background: none;
+}
+
+.chapterNav {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
   gap: 24px;
-  pointer-events: none;
-}
-
-.journeyRoot[data-journey-ready="fallback"] .chapterNav {
-  position: relative;
-  left: auto;
-  right: auto;
-  bottom: auto;
-  margin-top: 28px;
-  padding-inline: clamp(24px, 4vw, 72px);
+  padding-bottom: 10px;
 }
 
 .chapterTabs {
   display: flex;
   gap: 24px;
-  pointer-events: auto;
 }
 
 .chapterTabs button {
@@ -508,13 +518,136 @@
   cursor: not-allowed;
 }
 
+.closingBand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 28px;
+  padding: 14px 20px;
+  border: 1px solid rgb(200 221 210 / 16%);
+  border-radius: 14px;
+  background: rgb(10 38 31 / 44%);
+  transition:
+    border-color 240ms var(--journey-ease-out),
+    background-color 240ms var(--journey-ease-out);
+}
+
+.closingBand[data-settled="true"] {
+  border-color: rgb(255 128 104 / 45%);
+  background: rgb(10 38 31 / 72%);
+}
+
+.closingCopy {
+  min-width: 0;
+}
+
+.closingTitle {
+  font-family: var(--font-heading);
+  font-size: clamp(1.125rem, 1.8vw, 1.375rem);
+  font-weight: 560;
+  letter-spacing: -0.03em;
+  color: var(--ivory);
+  margin: 0;
+}
+
+.closingSubtitle {
+  margin: 4px 0 0;
+  color: var(--journey-sage);
+  font-size: var(--caption);
+  line-height: 1.5;
+  max-width: 58ch;
+}
+
+.closingActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.closingPrimary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: var(--radius-sm);
+  background: var(--coral);
+  color: var(--forest-deep);
+  font-size: var(--label);
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background-color 160ms ease,
+    transform 160ms var(--journey-ease-out);
+}
+
+.closingPrimary:active {
+  transform: scale(0.97);
+}
+
+.closingSecondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid rgb(200 221 210 / 32%);
+  border-radius: var(--radius-sm);
+  color: var(--ivory);
+  font-size: var(--label);
+  font-weight: 560;
+  text-decoration: none;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.footerBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-top: 10px;
+  padding-block: 10px 14px;
+  border-top: 1px solid rgb(200 221 210 / 14%);
+}
+
+.footerBar :global(.brand-lockup) {
+  font-size: 1.0625rem;
+}
+
+.backToTop {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--journey-sage);
+  font-size: var(--caption);
+  font-weight: 520;
+  text-decoration: none;
+  transition: color 160ms ease;
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .action:hover:not(:disabled) {
+  .action:hover:not(:disabled),
+  .closingPrimary:hover {
     background: var(--coral-light);
   }
+  .closingSecondary:hover {
+    border-color: var(--ivory);
+    background: rgb(200 221 210 / 10%);
+  }
   .quietAction:hover,
-  .chapterTabs button:hover {
+  .chapterTabs button:hover,
+  .backToTop:hover {
     color: var(--ivory);
+  }
+  .backToTop:hover {
+    text-decoration: underline;
   }
   .turnControls button:hover:not(:disabled) {
     border-color: var(--ivory);
@@ -552,7 +685,7 @@
 /* Mobile & tablet portrait: compact single-section presentation with direct chapter controls. */
 @media (max-width: 860px) {
   .journeyRoot {
-    --journey-header-height: 76px;
+    --journey-header-height: 64px;
     min-height: auto;
   }
   .stickyStage {
@@ -560,16 +693,20 @@
     top: auto;
     height: auto;
     min-height: auto;
+    padding: 32px 20px 0;
+    gap: 16px;
+  }
+  .stageMain {
     display: flex;
     flex-direction: column;
-    padding: 28px 20px 24px;
     gap: 16px;
+    flex: none;
   }
   .world {
     position: relative;
     inset: auto;
     order: 2;
-    height: 310px;
+    height: 300px;
     border-radius: 14px;
     background: rgb(10 38 31 / 28%);
   }
@@ -654,15 +791,15 @@
     margin-top: 8px;
     min-height: 36px;
   }
+  .closingDock {
+    padding-inline: 0;
+    background: none;
+  }
   .chapterNav {
-    position: relative;
-    left: auto;
-    right: auto;
-    bottom: auto;
-    order: 3;
     align-items: center;
     gap: 12px;
     padding-top: 4px;
+    padding-bottom: 16px;
   }
   .chapterTabs {
     gap: 14px;
@@ -679,6 +816,16 @@
   .scrollLabel {
     display: none;
   }
+  .closingBand {
+    padding: 18px 16px;
+  }
+  .closingActions {
+    width: 100%;
+  }
+  .closingPrimary,
+  .closingSecondary {
+    flex: 1 1 130px;
+  }
   .fallback {
     inset: 12% 8%;
     font-size: 0.8125rem;
@@ -688,10 +835,10 @@
 
 @media (max-width: 380px) {
   .stickyStage {
-    padding: 24px 16px 20px;
+    padding: 24px 16px 0;
   }
   .world {
-    height: 270px;
+    height: 260px;
   }
   .worldHint {
     display: none;
@@ -706,6 +853,11 @@
     animation: none !important;
     transition: none !important;
   }
+  .closingBand,
+  .footerBar {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @media (forced-colors: active) {
@@ -713,6 +865,9 @@
     display: none;
   }
   .action,
+  .closingBand,
+  .closingPrimary,
+  .closingSecondary,
   .recordPicks button,
   .turnControls button {
     border: 1px solid ButtonText;

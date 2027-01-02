@@ -13,6 +13,7 @@ import {
   createManualTransactionSchema,
   createPaymentRequestSchema,
   EVIDENCE_CONTENT_TYPE_EXTENSIONS,
+  evidenceObjectPathBelongsToRequest,
   firstValidationMessage,
   idempotencyKeySchema,
   listPaymentRequestsQuerySchema,
@@ -1009,7 +1010,7 @@ export async function getEvidenceViewUrlForMerchant(
 
   const { data, error } = await client
     .from("payment_submissions")
-    .select("id, evidence_object_path, payment_requests!inner(merchant_id)")
+    .select("id, evidence_object_path, payment_requests!inner(merchant_id, public_code)")
     .eq("id", parsedId.data)
     .eq("payment_requests.merchant_id", merchantResult.data.id)
     .maybeSingle();
@@ -1025,7 +1026,7 @@ export async function getEvidenceViewUrlForMerchant(
     return fail(404, "NOT_FOUND", "Payment submission not found.");
   }
 
-  type JoinedMerchant = { merchant_id: string };
+  type JoinedMerchant = { merchant_id: string; public_code: string };
   const row = data as unknown as {
     id: string;
     evidence_object_path: string | null;
@@ -1039,12 +1040,12 @@ export async function getEvidenceViewUrlForMerchant(
     return fail(404, "NOT_FOUND", "Payment submission not found.");
   }
 
-  const evidencePath = row.evidence_object_path?.trim() ?? "";
+  const evidencePath = row.evidence_object_path ?? "";
   if (!evidencePath) {
     return fail(404, "NOT_FOUND", "No evidence file is attached to this submission.");
   }
 
-  if (evidencePath.includes("..") || evidencePath.startsWith("/")) {
+  if (!evidenceObjectPathBelongsToRequest(evidencePath, joined.public_code)) {
     return fail(500, "INTERNAL_ERROR", "Stored evidence path is invalid.");
   }
 
@@ -1082,6 +1083,11 @@ export async function submitPublicPaymentReference(
   const parsedInput = submitPaymentReferenceSchema.safeParse(rawInput);
   if (!parsedInput.success) {
     return fail(400, "BAD_REQUEST", firstValidationMessage(parsedInput.error));
+  }
+
+  const evidencePath = parsedInput.data.evidenceObjectPath;
+  if (evidencePath !== null && !evidenceObjectPathBelongsToRequest(evidencePath, parsedCode.data)) {
+    return fail(400, "BAD_REQUEST", "Invalid evidence object path for this payment request.");
   }
 
   let idempotencyKey: string | null = null;

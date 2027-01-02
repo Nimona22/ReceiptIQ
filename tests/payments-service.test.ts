@@ -1012,6 +1012,137 @@ function createFakeStorageClient(
 }
 
 describe("evidence storage signed URLs and idempotency", () => {
+  it("accepts same-request evidence and optional evidence without changing the submitted path", async () => {
+    const { client, ops } = createFakePaymentsClient(() => ({
+      data: [{ submission_id: SUBMISSION_ID, status: "pending_review", message: "Pending review" }],
+      error: null,
+    }));
+    for (const evidenceObjectPath of [
+      ...["jpg", "png", "webp", "pdf"].map(
+        (ext) => `requests/Code_A-123/77777777-7777-4777-8777-777777777777.${ext}`,
+      ),
+      undefined,
+      null,
+      "",
+      "   ",
+    ]) {
+      const result = await submitPublicPaymentReference(client, " Code_A-123 ", {
+        providerName: "Fictional provider",
+        transactionReference: "TEST-EVIDENCE",
+        submittedAmountMinor: 12500,
+        evidenceObjectPath,
+      });
+      assert.equal(result.ok, true);
+      assert.equal(
+        (ops.at(-1)?.payload as Record<string, unknown>).p_evidence_object_path,
+        evidenceObjectPath?.trim() || null,
+      );
+    }
+  });
+
+  it("rejects cross-request and malformed evidence before calling the submission RPC", async () => {
+    const { client, ops } = createFakePaymentsClient(() => ({
+      data: [{ submission_id: SUBMISSION_ID, status: "pending_review", message: "Pending review" }],
+      error: null,
+    }));
+    const file = "77777777-7777-4777-8777-777777777777.png";
+    for (const evidenceObjectPath of [
+      `requests/Code_B/${file}`,
+      `requests/Code_A-extra/${file}`,
+      `requests/code_a/${file}`,
+      `requests/Code_A/nested/${file}`,
+      `requests/Code_A/../${file}`,
+      `requests/Code_A/%2e%2e/${file}`,
+      `requests/Code_A/${file}?download=1`,
+      `requests/Code_A/${file}.exe`,
+      "requests/Code_A/not-generated.png",
+      `receipts/Code_A/${file}`,
+      `https://storage.test/requests/Code_A/${file}`,
+    ]) {
+      const result = await submitPublicPaymentReference(
+        client,
+        "Code_A",
+        {
+          providerName: "Fictional provider",
+          transactionReference: "TEST-EVIDENCE",
+          submittedAmountMinor: 12500,
+          evidenceObjectPath,
+        },
+        "existing-retry-key",
+      );
+      assert.equal(result.ok, false, evidenceObjectPath);
+      if (!result.ok) assert.equal(result.error.status, 400);
+    }
+    assert.equal(ops.length, 0, "Rejected evidence must never reach a mutating RPC");
+  });
+
+  it("never signs cross-request or invalid stored evidence, even for the owning merchant", async () => {
+    const file = "77777777-7777-4777-8777-777777777777.png";
+    for (const evidencePath of [
+      `requests/Code_B/${file}`,
+      `requests/Code_A-extra/${file}`,
+      `requests/code_a/${file}`,
+      `requests/Code_A/nested/${file}`,
+      `requests/Code_A/../${file}`,
+      `requests/Code_A/%2e%2e/${file}`,
+      `requests/Code_A/${file}?download=1`,
+      `requests/Code_A/${file}.exe`,
+      "requests/Code_A/not-generated.png",
+      `receipts/Code_A/${file}`,
+      `https://storage.test/requests/Code_A/${file}`,
+      ` requests/Code_A/${file}`,
+      `requests/Code_A/${file}\n`,
+    ]) {
+      for (const publicCode of ["Code_A", undefined]) {
+        const storage = createFakeStorageClient();
+        const { client } = createFakePaymentsClient((op) => ({
+          data:
+            op.target === "merchants"
+              ? merchantARow
+              : {
+                  id: SUBMISSION_ID,
+                  evidence_object_path: evidencePath,
+                  payment_requests: { merchant_id: MERCHANT_A_ID, public_code: publicCode },
+                },
+          error: null,
+        }));
+        const result = await getEvidenceViewUrlForMerchant(
+          client,
+          storage.client,
+          IDENTITY_A,
+          SUBMISSION_ID,
+        );
+        assert.equal(result.ok, false, evidencePath);
+        assert.equal(storage.calls.length, 0, "Invalid stored evidence must never be signed");
+      }
+    }
+  });
+
+  it("never signs valid-looking evidence when the associated request code is unavailable", async () => {
+    for (const publicCode of [undefined, null, ""]) {
+      const storage = createFakeStorageClient();
+      const { client } = createFakePaymentsClient((op) => ({
+        data:
+          op.target === "merchants"
+            ? merchantARow
+            : {
+                id: SUBMISSION_ID,
+                evidence_object_path: "requests/Code_A/77777777-7777-4777-8777-777777777777.png",
+                payment_requests: { merchant_id: MERCHANT_A_ID, public_code: publicCode },
+              },
+        error: null,
+      }));
+      const result = await getEvidenceViewUrlForMerchant(
+        client,
+        storage.client,
+        IDENTITY_A,
+        SUBMISSION_ID,
+      );
+      assert.equal(result.ok, false);
+      assert.equal(storage.calls.length, 0);
+    }
+  });
+
   it("validates evidence upload MIME types and file size limits strictly", () => {
     for (const contentType of ["image/jpeg", "image/png", "image/webp", "application/pdf"]) {
       const ok = createEvidenceUploadUrlSchema.safeParse({
@@ -1220,7 +1351,7 @@ describe("evidence storage signed URLs and idempotency", () => {
         data: {
           id: SUBMISSION_ID,
           evidence_object_path: evidencePath,
-          payment_requests: { merchant_id: MERCHANT_A_ID },
+          payment_requests: { merchant_id: MERCHANT_A_ID, public_code: "abcdef1234567890" },
         },
         error: null,
       };
@@ -1241,6 +1372,10 @@ describe("evidence storage signed URLs and idempotency", () => {
     }
 
     const subOp = ownedClient.ops.find((op) => op.target === "payment_submissions");
+    assert.equal(
+      subOp?.columns,
+      "id, evidence_object_path, payment_requests!inner(merchant_id, public_code)",
+    );
     assert.deepEqual(subOp?.filters, [
       ["eq", "id", SUBMISSION_ID],
       ["eq", "payment_requests.merchant_id", MERCHANT_A_ID],
@@ -1274,7 +1409,10 @@ describe("evidence storage signed URLs and idempotency", () => {
         data: {
           id: SUBMISSION_ID,
           evidence_object_path: evidencePath,
-          payment_requests: { merchant_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" },
+          payment_requests: {
+            merchant_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            public_code: "abcdef1234567890",
+          },
         },
         error: null,
       };
@@ -1296,7 +1434,7 @@ describe("evidence storage signed URLs and idempotency", () => {
         data: {
           id: SUBMISSION_ID,
           evidence_object_path: null,
-          payment_requests: { merchant_id: MERCHANT_A_ID },
+          payment_requests: { merchant_id: MERCHANT_A_ID, public_code: "abcdef1234567890" },
         },
         error: null,
       };

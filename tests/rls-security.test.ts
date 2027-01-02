@@ -96,6 +96,7 @@ async function createTestDatabase(
   beforeWorkflowUpgrade?: (db: PGlite) => Promise<void>,
   beforeProviderLockdown?: (db: PGlite) => Promise<void>,
   beforeServiceRoleLockdown?: (db: PGlite) => Promise<void>,
+  beforeEvidenceBinding?: (db: PGlite) => Promise<void>,
 ): Promise<PGlite> {
   const db = new PGlite({ extensions: { pgcrypto } as never });
   await db.exec(SUPABASE_BASELINE_SQL);
@@ -111,6 +112,9 @@ async function createTestDatabase(
     if (file.startsWith("0009_") && beforeProviderLockdown) await beforeProviderLockdown(db);
     if (file.endsWith("_service_role_least_privilege.sql") && beforeServiceRoleLockdown) {
       await beforeServiceRoleLockdown(db);
+    }
+    if (file.endsWith("_0011_bind_evidence_to_payment_request.sql") && beforeEvidenceBinding) {
+      await beforeEvidenceBinding(db);
     }
     const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
     await db.exec(sql);
@@ -401,38 +405,47 @@ async function preservedPrivilegeState(db: PGlite) {
 describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)", () => {
   it("service_role migration removes all eight-table and seven-function privileges while preserving client and Storage ACLs", async () => {
     let before: Awaited<ReturnType<typeof preservedPrivilegeState>> | undefined;
-    const db = await createTestDatabase(undefined, undefined, async (legacy) => {
-      const version = await legacy.query<{ version: number }>(
-        "select current_setting('server_version_num')::int as version",
-      );
-      assert.ok(version.rows[0]!.version >= 170000, "MAINTAIN requires PostgreSQL 17 or newer");
-      const privileges = await serviceRolePrivileges(legacy);
-      assert.equal(privileges.tables.length, 64);
-      for (const row of privileges.tables) {
-        assert.equal(
-          row.allowed,
-          row.name !== "provider_webhook_events",
-          row.name + " " + row.privilege,
+    let after: Awaited<ReturnType<typeof preservedPrivilegeState>> | undefined;
+    const db = await createTestDatabase(
+      undefined,
+      undefined,
+      async (legacy) => {
+        const version = await legacy.query<{ version: number }>(
+          "select current_setting('server_version_num')::int as version",
         );
-      }
-      assert.equal(privileges.functions.length, 7);
-      for (const row of privileges.functions) {
-        assert.equal(
-          row.allowed,
-          !row.signature.includes("verify_payment_submission_from_provider"),
-          row.signature,
-        );
-      }
-      before = await preservedPrivilegeState(legacy);
-    });
+        assert.ok(version.rows[0]!.version >= 170000, "MAINTAIN requires PostgreSQL 17 or newer");
+        const privileges = await serviceRolePrivileges(legacy);
+        assert.equal(privileges.tables.length, 64);
+        for (const row of privileges.tables) {
+          assert.equal(
+            row.allowed,
+            row.name !== "provider_webhook_events",
+            row.name + " " + row.privilege,
+          );
+        }
+        assert.equal(privileges.functions.length, 7);
+        for (const row of privileges.functions) {
+          assert.equal(
+            row.allowed,
+            !row.signature.includes("verify_payment_submission_from_provider"),
+            row.signature,
+          );
+        }
+        before = await preservedPrivilegeState(legacy);
+      },
+      async (upgraded) => {
+        after = await preservedPrivilegeState(upgraded);
+      },
+    );
     try {
       assert.ok(before, "The CLI-generated service-role migration must run after 0009");
-      assert.deepEqual(await preservedPrivilegeState(db), before);
-      const after = await serviceRolePrivileges(db);
-      assert.equal(after.tables.length, 64);
-      for (const row of after.tables)
+      assert.ok(after, "Capture the service-role upgrade before the evidence RPC replacement");
+      assert.deepEqual(after, before);
+      const privileges = await serviceRolePrivileges(db);
+      assert.equal(privileges.tables.length, 64);
+      for (const row of privileges.tables)
         assert.equal(row.allowed, false, row.name + " " + row.privilege);
-      for (const row of after.functions) assert.equal(row.allowed, false, row.signature);
+      for (const row of privileges.functions) assert.equal(row.allowed, false, row.signature);
 
       for (const table of APPLICATION_TABLES) {
         await assert.rejects(
@@ -1723,7 +1736,7 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         provider: "telebirr",
         reference: "LOOKUP-001",
         amountMinor: 12500,
-        evidence: "evidence/private/receipt.png",
+        evidence: `requests/${request.public_code}/77777777-7777-4777-8777-777777777777.png`,
       });
       const lookupAfter = await asAnon(db, (tx) =>
         tx.query<PublicLookupRow>("select * from public.get_public_payment_request($1)", [
@@ -1758,7 +1771,7 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
         reference: "  TXN-ABC-001 ",
         amountMinor: 12500,
         currency: "ETB",
-        evidence: "evidence/private/abc.png",
+        evidence: `requests/${request.public_code}/77777777-7777-4777-8777-777777777777.png`,
       });
       assert.equal(submitted.status, "pending_review");
       assert.equal(submitted.message, "Submission received and awaiting review.");
@@ -1789,7 +1802,10 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       assert.equal(subRow.status, "pending_review");
       assert.equal(subRow.provider_name, "telebirr");
       assert.equal(subRow.transaction_reference, "txn-abc-001");
-      assert.equal(subRow.evidence_object_path, "evidence/private/abc.png");
+      assert.equal(
+        subRow.evidence_object_path,
+        `requests/${request.public_code}/77777777-7777-4777-8777-777777777777.png`,
+      );
       assert.equal(Number(subRow.submitted_amount_minor), 12500);
       assert.equal(subRow.currency, "ETB");
       assert.equal(subRow.customer_user_id, null);
@@ -2310,6 +2326,161 @@ describe("ReceiptIQ Phase 1A/1B database security (real Postgres RLS via PGlite)
       const retry = await reviewAs(db, USER_A, sub4.submission_id, "manually_confirmed");
       assert.equal(retry.status, "manually_confirmed");
       assert.ok(retry.transaction_id);
+    });
+  });
+
+  it("0011 preserves existing records and RPC privileges when replacing the evidence workflow", async () => {
+    const snapshot = async (db: PGlite) => {
+      const state = await preservedPrivilegeState(db);
+      const metadata = await db.query<{ oid: number }>(
+        `select oid, proowner, proacl, prosecdef, provolatile, proconfig, pronargdefaults
+         from pg_proc where oid = 'public.submit_payment_reference(text,text,text,bigint,text,text,text)'::regprocedure`,
+      );
+      // Only this function's implementation is intentionally replaced by 0011.
+      assert.ok(state.functions);
+      state.functions = state.functions.map((row) => {
+        const fn = row as Record<string, unknown>;
+        return fn.oid === metadata.rows[0]?.oid ? { ...fn, definition: "replaced by 0011" } : fn;
+      });
+      const records: unknown[] = [];
+      for (const table of FINANCIAL_TABLES) {
+        records.push((await db.query(`select * from public.${table} order by id`)).rows);
+      }
+      return { state, metadata: metadata.rows, records };
+    };
+    let before: Awaited<ReturnType<typeof snapshot>> | undefined;
+    const db = await createTestDatabase(undefined, undefined, undefined, async (legacy) => {
+      const owner = "99999999-9999-4999-8999-999999999999";
+      await legacy.query("insert into auth.users (id, email) values ($1, $2)", [
+        owner,
+        "upgrade@example.test",
+      ]);
+      await seedProfile(legacy, owner, "Fictional legacy owner");
+      const merchant = await seedMerchant(legacy, owner, "Fictional legacy shop");
+      const request = await createPaymentRequest(legacy, owner, merchant);
+      const other = await createPaymentRequest(legacy, owner, merchant);
+      // Historical versions allowed this foreign path. The upgrade must not rewrite history.
+      await submitAs(legacy, null, {
+        publicCode: request.public_code,
+        provider: "Fictional provider",
+        reference: "TEST-LEGACY",
+        amountMinor: 12500,
+        evidence: `requests/${other.public_code}/77777777-7777-4777-8777-777777777777.png`,
+      });
+      before = await snapshot(legacy);
+    });
+    try {
+      assert.ok(before, "0011 must run after the service-role lockdown");
+      assert.deepEqual(await snapshot(db), before);
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("direct submission RPC rejects foreign evidence before writes or idempotent returns", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Fictional owner A");
+      await seedProfile(db, USER_B, "Fictional owner B");
+      await seedProfile(db, USER_C, "Fictional customer");
+      const merchantA = await seedMerchant(db, USER_A, "Fictional shop A");
+      const merchantB = await seedMerchant(db, USER_B, "Fictional shop B");
+      const request = await createPaymentRequest(db, USER_A, merchantA);
+      const sameMerchantRequest = await createPaymentRequest(db, USER_A, merchantA);
+      const otherMerchantRequest = await createPaymentRequest(db, USER_B, merchantB);
+      const file = "77777777-7777-4777-8777-777777777777.png";
+      const snapshot = async () => {
+        const records: unknown[] = [];
+        for (const table of FINANCIAL_TABLES) {
+          records.push((await db.query(`select * from public.${table} order by id`)).rows);
+        }
+        return records;
+      };
+      const invalidPaths = [
+        `requests/${sameMerchantRequest.public_code}/${file}`,
+        `requests/${otherMerchantRequest.public_code}/${file}`,
+        `requests/${request.public_code}-extra/${file}`,
+        `requests/${request.public_code}/nested/${file}`,
+        `requests/${request.public_code}/%2e%2e/${file}`,
+        `requests/${request.public_code}/${file}?download=1`,
+        `requests/${request.public_code}/${file}.exe`,
+        `requests/${request.public_code}/not-generated.png`,
+        `receipts/${request.public_code}/${file}`,
+      ];
+      for (const userId of [null, USER_C]) {
+        const before = await snapshot();
+        for (const evidence of invalidPaths) {
+          await assert.rejects(
+            submitAs(db, userId, {
+              publicCode: request.public_code,
+              provider: "Fictional provider",
+              reference: "TEST-OWNERSHIP",
+              amountMinor: 12500,
+              evidence,
+            }),
+            { code: "22023" },
+            evidence,
+          );
+          assert.deepEqual(
+            await snapshot(),
+            before,
+            "Rejected RPC must leave all financial and audit rows unchanged",
+          );
+        }
+      }
+
+      await submitAs(db, null, {
+        publicCode: request.public_code,
+        provider: "Fictional provider",
+        reference: "TEST-VALID",
+        amountMinor: 12500,
+        evidence: `requests/${request.public_code}/${file}`,
+        idempotencyKey: "ownership-retry",
+      });
+      const beforeRetry = await snapshot();
+      for (const userId of [null, USER_C]) {
+        await assert.rejects(
+          submitAs(db, userId, {
+            publicCode: request.public_code,
+            provider: "Fictional provider",
+            reference: "TEST-VALID",
+            amountMinor: 12500,
+            evidence: invalidPaths[0],
+            idempotencyKey: "ownership-retry",
+          }),
+          { code: "22023" },
+        );
+        assert.deepEqual(await snapshot(), beforeRetry);
+      }
+    });
+  });
+
+  it("direct submission RPC accepts every generated extension and submissions without evidence", async () => {
+    await withDatabase(async (db) => {
+      await seedProfile(db, USER_A, "Fictional owner");
+      await seedProfile(db, USER_C, "Fictional customer");
+      const merchant = await seedMerchant(db, USER_A, "Fictional shop");
+      for (const userId of [null, USER_C]) {
+        for (const ext of ["jpg", "png", "webp", "pdf", null, "", "   "]) {
+          const request = await createPaymentRequest(db, USER_A, merchant);
+          const evidence = ext?.trim()
+            ? `requests/${request.public_code}/77777777-7777-4777-8777-777777777777.${ext}`
+            : ext;
+          const result = await submitAs(db, userId, {
+            publicCode: request.public_code,
+            provider: "Fictional provider",
+            reference: `TEST-${request.public_code}`,
+            amountMinor: 12500,
+            evidence,
+          });
+          assert.equal(result.status, "pending_review");
+          const stored = await db.query<{ evidence_object_path: string | null }>(
+            "select evidence_object_path from public.payment_submissions where id = $1",
+            [result.submission_id],
+          );
+          assert.equal(stored.rows[0]?.evidence_object_path, evidence?.trim() || null);
+        }
+      }
+      assert.equal((await db.query("select * from public.transactions")).rows.length, 0);
     });
   });
 
