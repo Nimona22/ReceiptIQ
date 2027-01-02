@@ -166,20 +166,32 @@ and pay/status panels tighten padding.
   pay-state, created banner; `slide-in` for the mobile drawer; `pulse` for
   skeletons.
 - Hover affordances: 3px arrow nudge on text links, underline on rows.
-- **Public landing Journey (`src/components/landing/`)**: an explanatory
-  three-chapter WebGL stationery scene (Verify → Organize → Understand) built
-  with Three.js, GSAP, and Lenis. Uses curved cubic Bézier camera paths,
-  staggered receipt travel with GPU morph-target paper flex, damped spring
-  turning (`mass: 1, stiffness: 100, damping: 10`), restrained fine-pointer
-  parallax, an illustrative manual-review stamp whose settled ink bakes into
-  the receipt texture, interruptible archive fanning, and interactive ledger
-  bar selection. Fixed stage/captions/chapter-nav fade out and become `inert`
-  below the Journey so `#how-it-works`, `#trust-boundary`, and `<footer>` are
-  never obstructed. Rendering pauses when settled, off-screen, or in a hidden
-  tab, and recovers studio PMREM lighting after WebGL context restoration.
-- `prefers-reduced-motion: reduce` disables Lenis smooth scrolling, removes
-  ambient/spring/stamp motion, and switches chapter navigation and state
-  updates to immediate transitions while keeping all text and controls usable.
+- **Public landing experiences (`src/components/landing/`)**:
+  - **Compact three-card 3D hero (`three-card-hero.tsx`, `three-card-scene.ts`)**:
+    normal-flow hero at the top of the unauthenticated landing page introducing
+    Verify, Organize, and Understand with workspace CTAs (`/sign-up` and
+    `#receipt-journey`). Uses Three.js `WebGLRenderer` + `CSS3DRenderer` with
+    React-safe DOM handoff, an automatic 24-second card sequence, interruptible
+    manual switching that plays the incoming card's counters at natural reading
+    pace without rewinding the outgoing card, fine-pointer parallax, CSS3D
+    fallback when WebGL is unavailable, and offscreen/hidden-tab suspension.
+  - **Contained receipt Journey (`journey-experience.tsx`, `journey-scene.ts`)**:
+    relocated below `#how-it-works` and `#trust-boundary` at `#receipt-journey`.
+    Uses a section-contained `position: sticky` stage (~2.15 viewport heights on
+    desktop; compact direct chapter controls on mobile) so its canvas, captions,
+    and controls never overlap adjacent sections. Heavy WebGL initialization is
+    deferred via `IntersectionObserver` until the section approaches the
+    viewport. Preserves curved cubic Bézier camera paths, staggered receipt
+    travel with GPU morph-target paper flex, damped spring turning (`mass: 1,
+    stiffness: 100, damping: 10`), an illustrative manual-review stamp whose
+    settled ink bakes into the receipt texture, interruptible archive fanning,
+    interactive ledger bar selection, and studio PMREM lighting recovery after
+    WebGL context restoration. One explicit Lenis instance is owned by Journey
+    on desktop (disabled on mobile and under reduced motion).
+- `prefers-reduced-motion: reduce` disables Lenis smooth scrolling, pauses the
+  hero loop at completed card states, removes ambient/spring/stamp motion, and
+  switches chapter navigation and state updates to immediate transitions while
+  keeping all text and controls usable.
 - No parallax, autoplay, or looping motion in merchant app workspaces other
   than loading skeletons.
 
@@ -207,8 +219,9 @@ and pay/status panels tighten padding.
 | `src/app/globals.css` | Tokens, reset, typography, focus, buttons, fields, validation, badges, panels, empty state, dialog, toast, skeletons, reduced-motion, forced-colors. |
 | `src/app/merchant.css` | Sidebar and mobile drawer, page heading, overview dashboard, tabs, tables, filters, request form/preview, review queue, merchant responsive rules. |
 | `src/app/account.css` | Customer pay page, pay/status states, auth layout, workspace header/cards, account responsive rules. |
-| `src/app/landing.css` | Unauthenticated landing shell: sticky forest header, workflow section, trust boundary, footer, and responsive rules. |
-| `src/components/landing/journey-experience.module.css` | Scoped CSS Module for the landing 3D Journey stage, chapters, chapter navigation, reduced-motion, and WebGL fallback. |
+| `src/app/landing.css` | Unauthenticated landing shell: sticky forest header, workflow section, trust boundary, closing workspace CTA band, footer, and responsive rules. |
+| `src/components/landing/three-card-hero.module.css` | Scoped CSS Module for the compact three-card 3D hero, concept tabs, caption bar, reduced-motion, and forced-colors styles. |
+| `src/components/landing/journey-experience.module.css` | Scoped CSS Module for the section-contained sticky 3D Journey stage, chapters, chapter navigation, compact mobile presentation, reduced-motion, and WebGL fallback. |
 
 All three are imported in `src/app/layout.tsx`. Any new component should reuse
 the tokens and primitives above instead of introducing a parallel palette.

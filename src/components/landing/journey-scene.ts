@@ -19,7 +19,7 @@ import {
 } from "./journey-data";
 import { JourneyTextureFactory, resolveJourneyFonts } from "./journey-textures";
 
-export type JourneyRendererMode = "loading" | "webgl" | "unavailable";
+export type JourneyRendererMode = "idle" | "loading" | "webgl" | "unavailable";
 
 export type JourneySceneCallbacks = {
   onReadyModeChange: (mode: "ready" | "fallback") => void;
@@ -34,8 +34,6 @@ export type JourneySceneElements = {
   root: HTMLElement;
   world: HTMLElement;
   progressLine: HTMLElement | null;
-  navigation: HTMLElement | null;
-  chapters: readonly HTMLElement[];
   copies: readonly HTMLElement[];
 };
 
@@ -56,6 +54,7 @@ export type JourneyDebugState = {
   triangles: number;
   renderer: JourneyRendererMode;
   reduced: boolean;
+  visible: boolean;
   turn: number;
   turnVelocity: number;
   lenis: boolean;
@@ -67,11 +66,11 @@ export type JourneyDebugState = {
   averageDelta: number;
   size: { width: number; height: number };
   dpr: number;
+  scrollRange: { start: number; end: number };
 };
 
 export type JourneyController = {
   goToChapter: (index: 0 | 1 | 2, immediate?: boolean) => void;
-  scrollToTarget: (target: Element, immediate?: boolean) => void;
   triggerReview: () => void;
   toggleFan: () => void;
   selectRecord: (index: 0 | 1 | 2) => void;
@@ -204,14 +203,24 @@ function disposeObjectTree(root: THREE.Object3D): void {
   });
 }
 
+function measureHeaderHeight(): number {
+  const header = document.querySelector<HTMLElement>(".landing-header");
+  if (header) {
+    const height = header.getBoundingClientRect().height;
+    if (height > 0) return height;
+  }
+  return window.matchMedia("(max-width: 760px)").matches ? 64 : 76;
+}
+
 export function mountJourneyScene(
   elements: JourneySceneElements,
   callbacks: JourneySceneCallbacks,
+  initialChapter: 0 | 1 | 2 = 0,
 ): JourneyController {
-  const { root, world, progressLine, navigation, chapters, copies: copyElements } = elements;
+  const { root, world, progressLine, copies: copyElements } = elements;
 
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const mobileQuery = window.matchMedia("(max-width: 760px)");
+  const mobileQuery = window.matchMedia("(max-width: 860px)");
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
 
   const copies: CopyTrack[] = copyElements.map((element) => ({
@@ -263,15 +272,15 @@ export function mountJourneyScene(
 
   let lastTime = 0;
   let elapsed = 0;
-  let story = 0;
-  let targetStory = 0;
-  let active: 0 | 1 | 2 = 0;
+  let story: number = initialChapter;
+  let targetStory: number = initialChapter;
+  let active: 0 | 1 | 2 = initialChapter;
   let activeInitialized = false;
   let selectedRecord: 0 | 1 | 2 = 0;
   let fan = false;
   let reviewed = false;
   let reviewInkBaked = false;
-  let visible = true;
+  let inViewport = true;
   let dirty = true;
   let renderCount = 0;
   let previousWidth = 0;
@@ -289,10 +298,8 @@ export function mountJourneyScene(
   let dragMoved = false;
   let knownReduced = reduced.matches;
   let contextLost = false;
-  let chapterTops: number[] = [];
-  let journeyEndTop = 0;
-  let previousChromeOpacity = -1;
-  let chromeVisibility = 1;
+  let scrollStart = 0;
+  let scrollEnd = 1;
   let frameDelta = 0;
   let lastDelta = 0;
   let reviewTimeline: gsap.core.Timeline | null = null;
@@ -396,7 +403,6 @@ export function mountJourneyScene(
     }
     geometry.computeVertexNormals();
 
-    // Precomputed morphs bend both the sheet and its shadow together on the GPU.
     const bent = geometry.clone();
     const settled = geometry.clone();
     const bentPos = bent.attributes.position as THREE.BufferAttribute;
@@ -703,51 +709,23 @@ export function mountJourneyScene(
   }
 
   function measureLayout(): void {
-    chapterTops = chapters.map((chapter) => chapter.getBoundingClientRect().top + window.scrollY);
-    journeyEndTop = root.getBoundingClientRect().bottom + window.scrollY;
+    const headerHeight = measureHeaderHeight();
+    root.style.setProperty("--journey-header-height", `${headerHeight}px`);
+    const rect = root.getBoundingClientRect();
+    const rootTop = rect.top + window.scrollY;
+    const rootBottom = rect.bottom + window.scrollY;
+    scrollStart = Math.max(0, Math.round(rootTop - headerHeight));
+    scrollEnd = Math.max(scrollStart + 1, Math.round(rootBottom - window.innerHeight));
   }
 
   function readScroll(): void {
-    if (chapterTops.length !== 3) return;
-    const first = chapterTops[0] ?? 0;
-    const second = chapterTops[1] ?? first + 1;
-    const third = chapterTops[2] ?? second + 1;
-    const y = window.scrollY;
-
-    const firstSpan = Math.max(1, second - first);
-    const secondSpan = Math.max(1, third - second);
-    targetStory =
-      y < second
-        ? clampValue((y - first) / firstSpan, 0, 1)
-        : 1 + clampValue((y - second) / secondSpan, 0, 1);
-
-    const remainingBelowViewportTop = journeyEndTop - y;
-    const headerClearance = mobileQuery.matches ? 80 : 100;
-    visible = remainingBelowViewportTop > headerClearance && y + window.innerHeight > first;
-
-    const chromeOpacity = clampValue(
-      (remainingBelowViewportTop - headerClearance) / Math.max(1, window.innerHeight * 0.4),
-      0,
-      1,
-    );
-    chromeVisibility = chromeOpacity;
-
-    if (Math.abs(chromeOpacity - previousChromeOpacity) > 0.001) {
-      const hidden = chromeOpacity < 0.05;
-      world.style.opacity = String(chromeOpacity);
-      world.style.visibility = chromeOpacity > 0.001 ? "visible" : "hidden";
-      world.inert = hidden;
-
-      if (navigation) {
-        navigation.style.opacity = String(chromeOpacity);
-        navigation.style.visibility = chromeOpacity > 0.001 ? "visible" : "hidden";
-        navigation.inert = hidden;
-      }
-      if (progressLine) {
-        progressLine.style.opacity = String(chromeOpacity * 0.8);
-      }
-      previousChromeOpacity = chromeOpacity;
+    if (mobileQuery.matches) {
+      // Mobile uses direct chapter controls in a compact container without a multi-viewport scroll track.
+      dirty = true;
+      return;
     }
+    const span = Math.max(1, scrollEnd - scrollStart);
+    targetStory = clampValue(((window.scrollY - scrollStart) / span) * 2, 0, 2);
 
     if (reduced.matches) {
       story = targetStory;
@@ -857,7 +835,6 @@ export function mountJourneyScene(
 
     const heroPaper = papers[0];
     if (actions.mark === 1 && !reviewInkBaked && heroPaper?.confirmedMap && stampMark) {
-      // Print settled confirmation ink into the receipt texture so it follows GPU morph targets.
       heroPaper.face.material.map = heroPaper.confirmedMap;
       heroPaper.face.material.needsUpdate = true;
       stampMark.visible = false;
@@ -884,7 +861,7 @@ export function mountJourneyScene(
 
     cameraPaths[segmentIndex].getPoint(t, cameraPosition);
     const factor = mobileQuery.matches
-      ? clampValue(0.95 / camera.aspect, 0.72, 1.2)
+      ? clampValue(1.08 / camera.aspect, 0.85, 1.35)
       : Math.max(1.17, 1.02 / camera.aspect);
     camera.position.copy(cameraPosition).multiplyScalar(factor * (1 + arrival * 0.035));
     cameraTarget.set(
@@ -903,7 +880,24 @@ export function mountJourneyScene(
     if (root.dataset.journeyReady !== "true") return;
 
     copies.forEach((copy, index) => {
-      const opacity = (1 - phaseProgress(Math.abs(story - index), 0.14, 0.46)) * chromeVisibility;
+      if (mobileQuery.matches) {
+        const isCurrent = index === active;
+        const opacity = isCurrent ? 1 : 0;
+        if (copy.opacity !== opacity) {
+          copy.element.style.opacity = String(opacity);
+          copy.element.style.visibility = isCurrent ? "visible" : "hidden";
+          copy.element.style.removeProperty("transform");
+          copy.opacity = opacity;
+          copy.offset = 0;
+        }
+        if (copy.interactive !== isCurrent) {
+          copy.element.inert = !isCurrent;
+          copy.interactive = isCurrent;
+        }
+        return;
+      }
+
+      const opacity = 1 - phaseProgress(Math.abs(story - index), 0.14, 0.46);
       const offset = reduced.matches ? 0 : clampValue(index - story, -1, 1) * 18;
       if (Math.abs(copy.opacity - opacity) > 0.001) {
         copy.element.style.opacity = String(opacity);
@@ -911,9 +905,7 @@ export function mountJourneyScene(
         copy.opacity = opacity;
       }
       if (Math.abs(copy.offset - offset) > 0.01) {
-        copy.element.style.transform = mobileQuery.matches
-          ? `translate3d(0, ${offset}px, 0)`
-          : `translate3d(0, calc(-50% + ${offset}px), 0)`;
+        copy.element.style.transform = `translate3d(0, calc(-50% + ${offset}px), 0)`;
         copy.offset = offset;
       }
       const interactive = index === active && opacity > 0.5;
@@ -927,17 +919,10 @@ export function mountJourneyScene(
   function resize(): void {
     if (!renderer || !camera) return;
     measureLayout();
-    if (mobileQuery.matches) {
-      const maxCopyHeight = Math.max(0, ...copies.map((copy) => copy.element.offsetHeight));
-      const mobileCopyTop = 92;
-      const top = Math.max(window.innerHeight * 0.42, mobileCopyTop + maxCopyHeight + 16);
-      world.style.top = `${top}px`;
-    } else {
-      world.style.removeProperty("top");
-    }
 
     for (const copy of copies) {
       copy.offset = -100;
+      copy.opacity = -1;
     }
 
     const width = world.clientWidth;
@@ -957,11 +942,17 @@ export function mountJourneyScene(
   }
 
   function setupScrolling(): void {
-    if (reduced.matches) {
+    if (reduced.matches || mobileQuery.matches) {
       lenis?.destroy();
       lenis = null;
     } else if (!lenis) {
-      lenis = new Lenis({ autoRaf: false, smoothWheel: true, syncTouch: false, lerp: 0.1 });
+      lenis = new Lenis({
+        autoRaf: false,
+        smoothWheel: true,
+        syncTouch: false,
+        anchors: false,
+        lerp: 0.1,
+      });
     }
   }
 
@@ -994,34 +985,33 @@ export function mountJourneyScene(
   }
 
   function goToChapter(index: 0 | 1 | 2, immediate = false): void {
+    if (mobileQuery.matches) {
+      targetStory = index;
+      if (immediate || reduced.matches) {
+        story = index;
+      }
+      setActiveChapter(index);
+      dirty = true;
+      return;
+    }
+
     measureLayout();
-    const top = index === 0 ? 0 : chapterTops[index];
-    if (top === undefined) return;
+    const span = Math.max(1, scrollEnd - scrollStart);
+    const targetTop = Math.round(scrollStart + (span * index) / 2);
+
     if (lenis && !reduced.matches) {
-      lenis.scrollTo(top, {
+      lenis.scrollTo(targetTop, {
         duration: JOURNEY_MOTION.navigation,
         easing: gsap.parseEase("power3.inOut"),
         immediate,
       });
     } else {
-      window.scrollTo({ top, behavior: "instant" });
+      window.scrollTo({ top: targetTop, behavior: "instant" });
     }
     if (immediate || reduced.matches) {
       story = index;
       targetStory = index;
       dirty = true;
-    }
-  }
-
-  function scrollToTarget(target: Element, immediate = false): void {
-    if (lenis && !reduced.matches && target instanceof HTMLElement) {
-      lenis.scrollTo(target, {
-        duration: JOURNEY_MOTION.navigation,
-        easing: gsap.parseEase("power3.inOut"),
-        immediate,
-      });
-    } else {
-      target.scrollIntoView({ behavior: "instant", block: "start" });
     }
   }
 
@@ -1229,14 +1219,6 @@ export function mountJourneyScene(
     setRendererMode("unavailable");
     root.dataset.journeyReady = "fallback";
     callbacks.onReadyModeChange("fallback");
-    world.style.removeProperty("opacity");
-    world.style.removeProperty("visibility");
-    world.inert = false;
-    if (navigation) {
-      navigation.style.removeProperty("opacity");
-      navigation.style.removeProperty("visibility");
-      navigation.inert = false;
-    }
     for (const copy of copies) {
       copy.element.style.removeProperty("opacity");
       copy.element.style.removeProperty("visibility");
@@ -1266,6 +1248,7 @@ export function mountJourneyScene(
       triangles: renderer.info.render.triangles,
       renderer: rendererMode,
       reduced: reduced.matches,
+      visible: inViewport,
       turn,
       turnVelocity,
       lenis: Boolean(lenis),
@@ -1277,6 +1260,7 @@ export function mountJourneyScene(
       averageDelta: frameDelta,
       size: { width: world.clientWidth, height: world.clientHeight },
       dpr: renderer.getPixelRatio(),
+      scrollRange: { start: scrollStart, end: scrollEnd },
     };
   }
 
@@ -1325,18 +1309,9 @@ export function mountJourneyScene(
     delete root.dataset.journeyReady;
     delete root.dataset.chapter;
     delete world.dataset.renderer;
-    world.style.removeProperty("top");
-    world.style.removeProperty("opacity");
-    world.style.removeProperty("visibility");
-    world.inert = false;
-    if (navigation) {
-      navigation.style.removeProperty("opacity");
-      navigation.style.removeProperty("visibility");
-      navigation.inert = false;
-    }
+    root.style.removeProperty("--journey-header-height");
     if (progressLine) {
       progressLine.style.removeProperty("transform");
-      progressLine.style.removeProperty("opacity");
     }
     for (const copy of copies) {
       copy.element.style.removeProperty("opacity");
@@ -1380,7 +1355,6 @@ export function mountJourneyScene(
     renderer.shadowMap.type = THREE.VSMShadowMap;
     renderer.domElement.setAttribute("aria-hidden", "true");
 
-    // Remove any stale canvases before mounting.
     world.querySelectorAll("canvas").forEach((stale) => stale.remove());
     world.prepend(renderer.domElement);
     setRendererMode("webgl");
@@ -1466,17 +1440,37 @@ export function mountJourneyScene(
     resizeObserver.observe(world);
     cleanups.push(() => resizeObserver.disconnect());
 
+    const visibilityObserver = new IntersectionObserver(
+      (entries) => {
+        inViewport = entries[0]?.isIntersecting ?? true;
+        if (!inViewport) {
+          drag = null;
+          targetTilt = 0;
+          targetParallax = 0;
+        } else {
+          lastTime = 0;
+          dirty = true;
+        }
+      },
+      { threshold: 0 },
+    );
+    visibilityObserver.observe(root);
+    cleanups.push(() => visibilityObserver.disconnect());
+
     const onWindowResize = () => {
+      setupScrolling();
       resize();
       readScroll();
     };
     window.addEventListener("resize", onWindowResize, { passive: true });
     window.addEventListener("scroll", readScroll, { passive: true });
     reduced.addEventListener("change", syncMotionPreference);
+    mobileQuery.addEventListener("change", onWindowResize);
     cleanups.push(() => {
       window.removeEventListener("resize", onWindowResize);
       window.removeEventListener("scroll", readScroll);
       reduced.removeEventListener("change", syncMotionPreference);
+      mobileQuery.removeEventListener("change", onWindowResize);
     });
 
     const onVisibilityChange = () => {
@@ -1523,6 +1517,8 @@ export function mountJourneyScene(
       const delta = lastTime ? Math.min(0.05, time - lastTime) : 0.016;
       lastTime = time;
 
+      if (!inViewport) return;
+
       const settling =
         Math.abs(story - targetStory) > 0.0001 ||
         Math.abs(turn - targetTurn) > 0.0001 ||
@@ -1536,10 +1532,9 @@ export function mountJourneyScene(
         );
 
       const ambient = !reduced.matches && story < 1;
-      if (!visible || (!dirty && !settling && !ambient)) return;
+      if (!dirty && !settling && !ambient) return;
 
       if (contextLost || rendererMode !== "webgl") {
-        // Keep chapter captions and controls responsive while the GPU context recovers.
         if (dirty || settling) {
           updateScene(delta);
           dirty = false;
@@ -1578,7 +1573,6 @@ export function mountJourneyScene(
 
   return {
     goToChapter,
-    scrollToTarget,
     triggerReview,
     toggleFan,
     selectRecord,

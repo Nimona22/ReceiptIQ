@@ -22,7 +22,7 @@ function readSource(relativePath: string): string {
   return fs.readFileSync(path.join(ROOT, relativePath), "utf8");
 }
 
-describe("ReceiptIQ landing 3D Journey integration", () => {
+describe("ReceiptIQ combined landing page (ThreeCardHero + contained Journey)", () => {
   it("computes deterministic fictional minor-unit totals and manual-confirmation labels", () => {
     assert.deepEqual(
       JOURNEY_RECORDS.map((record) => record.amountMinor),
@@ -74,10 +74,10 @@ describe("ReceiptIQ landing 3D Journey integration", () => {
     assert.match(pageSource, /<LiveDashboardView context=\{context\}/);
   });
 
-  it("integrates one coherent landing page without prototype chrome or retired stack", () => {
+  it("composes one coherent landing page in the approved section order with a single h1", () => {
     const landingPage = readSource("src/components/landing/landing-hero-page.tsx");
+    const heroUi = readSource("src/components/landing/three-card-hero.tsx");
     const journeyUi = readSource("src/components/landing/journey-experience.tsx");
-    const journeyScene = readSource("src/components/landing/journey-scene.ts");
     const landingCss = readSource("src/app/landing.css");
 
     // Server shell + landmarks + account CTAs + trust destinations preserved.
@@ -88,31 +88,78 @@ describe("ReceiptIQ landing 3D Journey integration", () => {
     assert.match(landingPage, /id="main-content"/);
     assert.match(landingPage, /id="how-it-works"/);
     assert.match(landingPage, /id="trust-boundary"/);
+    assert.match(landingPage, /href="#receipt-journey"/);
     assert.match(landingPage, /href="\/sign-in"/);
     assert.match(landingPage, /href="\/sign-up"/);
     assert.match(landingPage, /No bank or payment-provider integration is connected\./);
 
-    // Exactly one h1 across the composed landing page (inside Chapter 1 of JourneyExperience).
-    assert.equal((landingPage.match(/<h1\b/g) ?? []).length, 0);
-    assert.equal((journeyUi.match(/<h1\b/g) ?? []).length, 1);
+    // Approved vertical order inside <main>:
+    // ThreeCardHero -> #how-it-works -> #trust-boundary -> JourneyExperience -> closing CTA.
+    const heroPos = landingPage.indexOf("<ThreeCardHero");
+    const workflowPos = landingPage.indexOf('id="how-it-works"');
+    const trustPos = landingPage.indexOf('id="trust-boundary"');
+    const journeyPos = landingPage.indexOf("<JourneyExperience");
+    const closingPos = landingPage.indexOf('id="closing-cta-title"');
+    assert.ok(heroPos > 0 && workflowPos > heroPos);
+    assert.ok(trustPos > workflowPos);
+    assert.ok(journeyPos > trustPos);
+    assert.ok(closingPos > journeyPos);
 
-    // Prototype chrome, out/ imports, and ProofToLedgerStack are retired.
-    for (const source of [landingPage, journeyUi, journeyScene]) {
-      assert.doesNotMatch(source, /About this study/);
-      assert.doesNotMatch(source, /receipt-three-ideas/);
-      assert.doesNotMatch(source, /from ["'][^"']*out\//);
-      assert.doesNotMatch(source, /ProofToLedgerStack/);
-    }
+    // Exactly one h1 across the composed landing page (in ThreeCardHero).
+    assert.equal((landingPage.match(/<h1\b/g) ?? []).length, 0);
+    assert.equal((heroUi.match(/<h1\b/g) ?? []).length, 1);
+    assert.equal((journeyUi.match(/<h1\b/g) ?? []).length, 0);
+    assert.match(journeyUi, /id="receipt-journey"/);
+    assert.match(journeyUi, /<h2\b/);
+    assert.match(journeyUi, /<h3\b/);
+
+    // Explore action in top hero targets the lower Journey, and no Pause/Resume UI exists.
+    assert.match(heroUi, /href="#receipt-journey"/);
+    assert.doesNotMatch(heroUi, /Pause|Resume/i);
+    assert.doesNotMatch(journeyUi, /Pause|Resume/i);
+
+    // Prototype chrome, out/ imports, and ProofToLedgerStack remain retired.
     assert.equal(
       fs.existsSync(path.join(ROOT, "src/components/landing/proof-to-ledger-stack.tsx")),
       false,
     );
     assert.doesNotMatch(landingCss, /\.proof-/);
+  });
 
-    // Lifecycle hygiene: lazy dynamic import, no globalTimeline pause/resume, no console logging.
+  it("contains Journey within its own section, defers its runtime, and keeps scenes independent", () => {
+    const heroUi = readSource("src/components/landing/three-card-hero.tsx");
+    const heroScene = readSource("src/components/landing/three-card-scene.ts");
+    const journeyUi = readSource("src/components/landing/journey-experience.tsx");
+    const journeyScene = readSource("src/components/landing/journey-scene.ts");
+    const journeyCss = readSource("src/components/landing/journey-experience.module.css");
+
+    // Journey stage is sticky-contained, never viewport-fixed.
+    assert.match(journeyCss, /position:\s*sticky/);
+    assert.doesNotMatch(journeyCss, /position:\s*fixed/);
+
+    // Relocated Journey computes chapter 0 from its own scrollStart, never hardcoded page top 0.
+    assert.doesNotMatch(journeyScene, /index === 0 \? 0\s*:/);
+    assert.match(journeyScene, /scrollStart/);
+
+    // Heavy Journey runtime import is deferred behind IntersectionObserver.
+    assert.match(journeyUi, /IntersectionObserver/);
+    assert.match(journeyUi, /shouldLoadRuntime/);
     assert.match(journeyUi, /import\("\.\/journey-scene"\)/);
-    assert.doesNotMatch(journeyScene, /globalTimeline/);
-    assert.doesNotMatch(journeyScene, /\bconsole\./);
-    assert.doesNotMatch(journeyUi, /\bconsole\./);
+
+    // Top hero runtime is lazy-loaded, does not spawn a competing Lenis instance,
+    // and returns React-owned card nodes to cardPool on dispose.
+    assert.match(heroUi, /import\("\.\/three-card-scene"\)/);
+    assert.doesNotMatch(heroScene, /from ["']lenis["']/);
+    assert.match(heroScene, /cardPool\.appendChild/);
+
+    // Lifecycle hygiene across all landing runtime modules.
+    for (const source of [heroUi, heroScene, journeyUi, journeyScene]) {
+      assert.doesNotMatch(source, /About this study/);
+      assert.doesNotMatch(source, /receipt-three-ideas/);
+      assert.doesNotMatch(source, /from ["'][^"']*out\//);
+      assert.doesNotMatch(source, /ProofToLedgerStack/);
+      assert.doesNotMatch(source, /globalTimeline/);
+      assert.doesNotMatch(source, /\bconsole\./);
+    }
   });
 });

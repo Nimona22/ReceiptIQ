@@ -1,7 +1,14 @@
 import Link from "next/link";
 import { Brand } from "@/components/brand";
-import { ListChecksIcon, LockIcon, ReceiptTextIcon, SendIcon } from "@/components/icons";
+import {
+  ArrowRightIcon,
+  ListChecksIcon,
+  LockIcon,
+  ReceiptTextIcon,
+  SendIcon,
+} from "@/components/icons";
 import { JourneyExperience } from "@/components/landing/journey-experience";
+import { ThreeCardHero } from "@/components/landing/three-card-hero";
 import { StatusBadge } from "@/components/status-badge";
 import "@/app/landing.css";
 
@@ -41,6 +48,7 @@ export function LandingHeroPage() {
           <nav className="landing-nav" aria-label="Main navigation">
             <a href="#how-it-works">How it works</a>
             <a href="#trust-boundary">Trust boundary</a>
+            <a href="#receipt-journey">Receipt journey</a>
           </nav>
           <div className="landing-header-actions">
             <Link className="landing-sign-in" href="/sign-in">
@@ -54,7 +62,7 @@ export function LandingHeroPage() {
       </header>
 
       <main id="main-content" tabIndex={-1}>
-        <JourneyExperience />
+        <ThreeCardHero />
 
         <div className="landing-below-fold">
           <div className="landing-container">
@@ -70,14 +78,6 @@ export function LandingHeroPage() {
                     Share ETB payment links, review customer references and private receipts, and
                     see totals calculated from your merchant ledger.
                   </p>
-                </div>
-                <div className="landing-workflow-actions">
-                  <Link className="button button-primary" href="/sign-up">
-                    Create merchant workspace
-                  </Link>
-                  <Link className="button button-secondary" href="/sign-in">
-                    Sign in
-                  </Link>
                 </div>
               </div>
               <ol className="landing-workflow-steps">
@@ -133,6 +133,29 @@ export function LandingHeroPage() {
             </section>
           </div>
         </div>
+
+        <JourneyExperience />
+
+        <section className="landing-closing-band" aria-labelledby="closing-cta-title">
+          <div className="landing-container landing-closing">
+            <div className="landing-closing-copy">
+              <h2 id="closing-cta-title">Start your merchant ledger.</h2>
+              <p>
+                Create a workspace to share ETB payment requests, review submitted references, and
+                keep deterministic totals in PostgreSQL.
+              </p>
+            </div>
+            <div className="landing-closing-actions">
+              <Link className="button button-primary" href="/sign-up">
+                <span>Start workspace</span>
+                <ArrowRightIcon size={17} />
+              </Link>
+              <Link className="button button-secondary" href="/sign-in">
+                Sign in
+              </Link>
+            </div>
+          </div>
+        </section>
       </main>
 
       <footer className="landing-footer-band">

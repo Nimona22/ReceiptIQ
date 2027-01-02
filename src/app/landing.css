@@ -13,7 +13,7 @@
   position: sticky;
   top: 0;
   z-index: 30;
-  background: rgb(16 61 48 / 94%);
+  background: rgb(16 61 48 / 95%);
   color: var(--ivory);
   border-bottom: 1px solid rgb(200 221 210 / 14%);
 }
@@ -33,6 +33,8 @@
   min-height: var(--target);
   text-decoration: none;
   border-radius: var(--radius-sm);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .landing-nav,
@@ -40,6 +42,7 @@
   display: flex;
   align-items: center;
   gap: 24px;
+  flex-shrink: 0;
 }
 
 .landing-nav a,
@@ -51,6 +54,7 @@
   font-size: var(--label);
   font-weight: 560;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .landing-nav a,
@@ -70,11 +74,16 @@
 }
 
 .landing-below-fold,
+.landing-closing-band,
 .landing-footer-band {
   position: relative;
   z-index: 15;
   background: var(--ivory);
   color: var(--forest);
+}
+
+.landing-below-fold {
+  padding-bottom: 72px;
 }
 
 .landing-workflow {
@@ -101,12 +110,6 @@
   color: var(--forest-muted);
   font-size: var(--body);
   line-height: 1.65;
-}
-
-.landing-workflow-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
 }
 
 .landing-workflow-steps {
@@ -236,6 +239,39 @@
   font-size: var(--caption);
 }
 
+.landing-closing-band {
+  border-bottom: 1px solid var(--border);
+}
+
+.landing-closing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px 36px;
+  padding-block: 60px;
+}
+
+.landing-closing-copy h2 {
+  font-size: clamp(1.75rem, 2.8vw, 2.375rem);
+  letter-spacing: -0.04em;
+}
+
+.landing-closing-copy p {
+  max-width: 52ch;
+  margin-top: 10px;
+  color: var(--forest-muted);
+  font-size: var(--body);
+  line-height: 1.65;
+}
+
+.landing-closing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
 .landing-footer {
   display: flex;
   flex-wrap: wrap;
@@ -258,6 +294,12 @@
   .landing-nav,
   .landing-header-actions {
     gap: 16px;
+  }
+}
+
+@media (max-width: 860px) {
+  .landing-nav {
+    display: none;
   }
 }
 
@@ -297,6 +339,9 @@
   .landing-sign-in {
     font-size: var(--caption);
   }
+  .landing-below-fold {
+    padding-bottom: 48px;
+  }
   .landing-workflow {
     padding-block: 44px 48px;
   }
@@ -321,6 +366,9 @@
   .landing-trust {
     padding: 24px;
   }
+  .landing-closing {
+    padding-block: 44px;
+  }
 }
 
 @media (max-width: 380px) {
@@ -331,10 +379,10 @@
   .landing-header-actions .landing-sign-in {
     display: none;
   }
-  .landing-workflow-actions {
+  .landing-closing-actions {
     width: 100%;
   }
-  .landing-workflow-actions .button {
+  .landing-closing-actions .button {
     flex: 1 1 auto;
   }
 }

@@ -17,55 +17,82 @@ declare global {
   interface Window {
     __receiptJourney?: {
       readonly state: JourneyDebugState | null;
+      readonly loaded: boolean;
     };
   }
 }
 
 export function JourneyExperience() {
-  const rootRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
-  const navRef = useRef<HTMLElement>(null);
-  const verifyChapterRef = useRef<HTMLElement>(null);
-  const organizeChapterRef = useRef<HTMLElement>(null);
-  const understandChapterRef = useRef<HTMLElement>(null);
   const verifyCopyRef = useRef<HTMLDivElement>(null);
   const organizeCopyRef = useRef<HTMLDivElement>(null);
   const understandCopyRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<JourneyController | null>(null);
+  const pendingChapterRef = useRef<0 | 1 | 2>(0);
 
-  const [readyMode, setReadyMode] = useState<"loading" | "ready" | "fallback">("loading");
-  const [rendererMode, setRendererMode] = useState<JourneyRendererMode>("loading");
+  const [shouldLoadRuntime, setShouldLoadRuntime] = useState(false);
+  const [readyMode, setReadyMode] = useState<"idle" | "loading" | "ready" | "fallback">("idle");
+  const [rendererMode, setRendererMode] = useState<JourneyRendererMode>("idle");
   const [activeChapter, setActiveChapter] = useState<0 | 1 | 2>(0);
   const [reviewed, setReviewed] = useState(false);
   const [fanOpen, setFanOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<0 | 1 | 2>(0);
 
+  // Defer heavy WebGL runtime initialization until the Journey section approaches the viewport.
   useEffect(() => {
     const root = rootRef.current;
+    if (!root || shouldLoadRuntime) return;
+
+    Object.defineProperty(window, "__receiptJourney", {
+      configurable: true,
+      value: {
+        get state() {
+          return controllerRef.current?.getDebugState() ?? null;
+        },
+        get loaded() {
+          return false;
+        },
+      },
+    });
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldLoadRuntime(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "320px 0px" },
+    );
+    observer.observe(root);
+
+    return () => {
+      observer.disconnect();
+      if ("__receiptJourney" in window && !controllerRef.current) {
+        delete window.__receiptJourney;
+      }
+    };
+  }, [shouldLoadRuntime]);
+
+  useEffect(() => {
+    if (!shouldLoadRuntime) return;
+
+    const root = rootRef.current;
     const world = worldRef.current;
-    const verifyChapter = verifyChapterRef.current;
-    const organizeChapter = organizeChapterRef.current;
-    const understandChapter = understandChapterRef.current;
     const verifyCopy = verifyCopyRef.current;
     const organizeCopy = organizeCopyRef.current;
     const understandCopy = understandCopyRef.current;
 
-    if (
-      !root ||
-      !world ||
-      !verifyChapter ||
-      !organizeChapter ||
-      !understandChapter ||
-      !verifyCopy ||
-      !organizeCopy ||
-      !understandCopy
-    ) {
+    if (!root || !world || !verifyCopy || !organizeCopy || !understandCopy) {
       return;
     }
 
     let cancelled = false;
     let mountedController: JourneyController | null = null;
+    setReadyMode("loading");
+    setRendererMode("loading");
 
     void import("./journey-scene")
       .then(({ mountJourneyScene }) => {
@@ -76,8 +103,6 @@ export function JourneyExperience() {
             root,
             world,
             progressLine: progressRef.current,
-            navigation: navRef.current,
-            chapters: [verifyChapter, organizeChapter, understandChapter],
             copies: [verifyCopy, organizeCopy, understandCopy],
           },
           {
@@ -100,6 +125,7 @@ export function JourneyExperience() {
               if (!cancelled) setSelectedRecord(index);
             },
           },
+          pendingChapterRef.current,
         );
         controllerRef.current = mountedController;
 
@@ -108,6 +134,9 @@ export function JourneyExperience() {
           value: {
             get state() {
               return mountedController?.getDebugState() ?? null;
+            },
+            get loaded() {
+              return true;
             },
           },
         });
@@ -130,38 +159,29 @@ export function JourneyExperience() {
         delete window.__receiptJourney;
       }
     };
-  }, []);
+  }, [shouldLoadRuntime]);
 
   const currentChapter = JOURNEY_CHAPTERS[activeChapter];
   const currentRecord = JOURNEY_RECORDS[selectedRecord];
   const controlsDisabled = readyMode !== "ready";
 
   const handleChapterClick = (index: 0 | 1 | 2, detail: number) => {
+    pendingChapterRef.current = index;
+    if (!shouldLoadRuntime) {
+      setShouldLoadRuntime(true);
+      setActiveChapter(index);
+      return;
+    }
     const controller = controllerRef.current;
     if (controller && readyMode === "ready") {
       controller.goToChapter(index, detail === 0);
       return;
     }
-    const target = [
-      verifyChapterRef.current,
-      organizeChapterRef.current,
-      understandChapterRef.current,
-    ][index];
-    target?.scrollIntoView({ behavior: "instant", block: "start" });
     setActiveChapter(index);
   };
 
-  const handleFollowReceipt = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    const target = organizeChapterRef.current;
-    if (!target) return;
-    event.preventDefault();
-    const controller = controllerRef.current;
-    if (controller && readyMode === "ready") {
-      controller.goToChapter(1, event.detail === 0);
-    } else {
-      target.scrollIntoView({ behavior: "instant", block: "start" });
-      setActiveChapter(1);
-    }
+  const handleFollowReceipt = () => {
+    handleChapterClick(1, 1);
   };
 
   const handleRecordSelect = (index: 0 | 1 | 2) => {
@@ -170,198 +190,211 @@ export function JourneyExperience() {
   };
 
   return (
-    <div ref={rootRef} className={styles.journeyRoot} data-journey-stage="true">
-      <div className={styles.storyTrack} aria-hidden="true">
-        <div ref={progressRef} className={styles.storyProgress} />
-      </div>
+    <section
+      ref={rootRef}
+      id="receipt-journey"
+      className={styles.journeyRoot}
+      data-journey-stage="true"
+      data-journey-deferred={shouldLoadRuntime ? "false" : "true"}
+      aria-labelledby="receipt-journey-title"
+    >
+      <h2 id="receipt-journey-title" className="sr-only">
+        Receipt, archive, and ledger journey
+      </h2>
 
-      <div
-        ref={worldRef}
-        className={styles.world}
-        data-renderer={rendererMode}
-        role="group"
-        aria-label="Interactive 3D receipt, archive, and ledger illustration"
-      >
-        <div className={styles.worldLabel}>
-          <span>{currentChapter.sceneLabel}</span>
-          <span className={styles.worldBadge}>Fictional illustration</span>
+      <div className={styles.stickyStage}>
+        <div className={styles.storyTrack} aria-hidden="true">
+          <div ref={progressRef} className={styles.storyProgress} />
         </div>
-        <div className={styles.worldHint}>
-          <ChevronLeftIcon size={15} />
-          <span>Drag gently to turn the objects</span>
-        </div>
-        <div className={styles.fallback}>
-          The 3D illustration is unavailable in this browser. You can still follow the three
-          chapters, inspect the fictional example records below, or sign in to your merchant
-          workspace.
-        </div>
-      </div>
 
-      <section
-        ref={verifyChapterRef}
-        className={`${styles.chapter} ${styles.verifyChapter}`}
-        id="verify"
-        aria-labelledby="verify-title"
-      >
-        <div ref={verifyCopyRef} className={styles.chapterCopy}>
-          <p className={styles.chapterIndex}>Verify. With your own judgement.</p>
-          <h1 id="verify-title" className={styles.chapterTitle}>
-            <span>A record</span> <span>worth keeping.</span>
-          </h1>
-          <p className={styles.description}>
-            Every payment has a story. Start with the reference, keep the evidence close, and make
-            the decision yours.
-          </p>
-          <div className={styles.actionRow}>
+        <div
+          ref={worldRef}
+          className={styles.world}
+          data-renderer={rendererMode}
+          role="group"
+          aria-label="Interactive 3D receipt, archive, and ledger illustration"
+        >
+          <div className={styles.worldLabel}>
+            <span>{currentChapter.sceneLabel}</span>
+            <span className={styles.worldBadge}>Fictional illustration</span>
+          </div>
+          <div className={styles.worldHint}>
+            <ChevronLeftIcon size={15} />
+            <span>Drag gently to turn the objects</span>
+          </div>
+          <div className={styles.fallback}>
+            The 3D illustration is unavailable in this browser. You can still follow the three
+            chapters, inspect the fictional example records here, or sign in to your merchant
+            workspace.
+          </div>
+        </div>
+
+        <div className={styles.chaptersLayer}>
+          <div
+            ref={verifyCopyRef}
+            className={styles.chapterCopy}
+            id="journey-verify"
+            data-active={activeChapter === 0 ? "true" : "false"}
+            aria-labelledby="journey-verify-title"
+          >
+            <p className={styles.chapterIndex}>Verify — the review table</p>
+            <h3 id="journey-verify-title" className={styles.chapterHeading}>
+              <span>Inspect the</span> <span>receipt first.</span>
+            </h3>
+            <p className={styles.description}>
+              Follow one submitted reference from the review table. Stamp an illustrative manual
+              decision and see how human confirmation stays visibly distinct.
+            </p>
+            <div className={styles.actionRow}>
+              <button
+                className={styles.action}
+                type="button"
+                disabled={controlsDisabled}
+                onClick={() => controllerRef.current?.triggerReview()}
+              >
+                <span>{reviewed ? "Manually confirmed" : "Review the example"}</span>
+                <UserIcon size={17} />
+              </button>
+              <button className={styles.quietAction} type="button" onClick={handleFollowReceipt}>
+                Follow the receipt
+              </button>
+            </div>
+            <p className={styles.note} aria-live="polite">
+              <UserIcon size={14} />
+              <span>
+                {reviewed
+                  ? "An illustrative merchant decision. No payment or financial record was changed."
+                  : "An illustrative merchant review. A receipt alone never confirms payment."}
+              </span>
+            </p>
+          </div>
+
+          <div
+            ref={organizeCopyRef}
+            className={styles.chapterCopy}
+            id="journey-organize"
+            data-active={activeChapter === 1 ? "true" : "false"}
+            aria-labelledby="journey-organize-title"
+          >
+            <p className={styles.chapterIndex}>Organize — the living archive</p>
+            <h3 id="journey-organize-title" className={styles.chapterHeading}>
+              <span>File the</span> <span>whole trail.</span>
+            </h3>
+            <p className={styles.description}>
+              The same receipt travels into the hinged archive beside its request and review
+              history. Open the stack to inspect all three linked examples.
+            </p>
             <button
               className={styles.action}
               type="button"
+              aria-pressed={fanOpen}
               disabled={controlsDisabled}
-              onClick={() => controllerRef.current?.triggerReview()}
+              onClick={() => controllerRef.current?.toggleFan()}
             >
-              <span>{reviewed ? "Manually confirmed" : "Review the example"}</span>
-              <UserIcon size={17} />
-            </button>
-            <a className={styles.quietAction} href="#organize" onClick={handleFollowReceipt}>
-              Follow the receipt
-            </a>
-          </div>
-          <p className={styles.note} aria-live="polite">
-            <UserIcon size={14} />
-            <span>
-              {reviewed
-                ? "An illustrative merchant decision. No payment or financial record was changed."
-                : "An illustrative merchant review. A receipt alone never confirms payment."}
-            </span>
-          </p>
-        </div>
-      </section>
-
-      <section
-        ref={organizeChapterRef}
-        className={styles.chapter}
-        id="organize"
-        aria-labelledby="organize-title"
-      >
-        <div ref={organizeCopyRef} className={styles.chapterCopy}>
-          <p className={styles.chapterIndex}>Organize. Keep the context.</p>
-          <h2 id="organize-title" className={styles.chapterHeading}>
-            <span>Every detail.</span> <span>In its place.</span>
-          </h2>
-          <p className={styles.description}>
-            The receipt, the reference, the decision. One connected paper trail, ready whenever you
-            need it.
-          </p>
-          <button
-            className={styles.action}
-            type="button"
-            aria-pressed={fanOpen}
-            disabled={controlsDisabled}
-            onClick={() => controllerRef.current?.toggleFan()}
-          >
-            <span>{fanOpen ? "Return the records" : "Open the archive"}</span>
-            <ChevronRightIcon size={17} />
-          </button>
-          <div className={styles.chapterCount}>
-            <strong>{JOURNEY_RECORDS.length}</strong>
-            <span>fictional records, connected</span>
-          </div>
-          <p className={styles.note}>
-            <UserIcon size={14} />
-            <span>
-              Each example keeps its reference and review history. Nothing in this illustration is
-              saved.
-            </span>
-          </p>
-        </div>
-      </section>
-
-      <section
-        ref={understandChapterRef}
-        className={styles.chapter}
-        id="understand"
-        aria-labelledby="understand-title"
-      >
-        <div ref={understandCopyRef} className={styles.chapterCopy}>
-          <p className={styles.chapterIndex}>Understand. See what adds up.</p>
-          <h2 id="understand-title" className={styles.chapterHeading}>
-            <span>A little clarity.</span> <span>A bigger picture.</span>
-          </h2>
-          <p className={styles.description}>
-            Open the ledger. See how each recorded decision contributes to the whole.
-          </p>
-          <p className={styles.income}>
-            <small>ETB</small>
-            <span>{formatJourneyMoney(JOURNEY_TOTAL_MINOR)}</span>
-          </p>
-          <p className={styles.incomeCaption}>Three fictional, manually confirmed examples.</p>
-          <div
-            className={styles.recordPicks}
-            role="group"
-            aria-label="Inspect an example contribution"
-          >
-            {JOURNEY_RECORDS.map((record) => {
-              const idx = record.id as 0 | 1 | 2;
-              return (
-                <button
-                  key={record.reference}
-                  type="button"
-                  data-record={idx}
-                  aria-pressed={selectedRecord === idx}
-                  onClick={() => handleRecordSelect(idx)}
-                >
-                  {formatJourneyWholeEtb(record.amountMinor)}
-                </button>
-              );
-            })}
-          </div>
-          <p className={styles.recordDetail} aria-live="polite">
-            {formatRecordDetail(currentRecord)}
-          </p>
-        </div>
-      </section>
-
-      <nav ref={navRef} className={styles.chapterNav} aria-label="Explore the three chapters">
-        <div className={styles.chapterTabs}>
-          {JOURNEY_CHAPTERS.map((chapter) => (
-            <button
-              key={chapter.id}
-              type="button"
-              data-chapter={chapter.index}
-              aria-controls={chapter.id}
-              aria-pressed={activeChapter === chapter.index}
-              onClick={(event) => handleChapterClick(chapter.index, event.detail)}
-            >
-              <span className={styles.chapterTabIndex}>{chapter.numberLabel}</span>
-              {chapter.tabLabel}
-            </button>
-          ))}
-        </div>
-        <div className={styles.navRight}>
-          <span className={styles.scrollLabel}>
-            Scroll to follow the receipt
-            <ArrowDownIcon size={14} />
-          </span>
-          <div className={styles.turnControls} role="group" aria-label="Turn the 3D objects">
-            <button
-              type="button"
-              aria-label="Turn objects left"
-              disabled={controlsDisabled}
-              onClick={() => controllerRef.current?.turnBy(-0.22)}
-            >
-              <ChevronLeftIcon size={17} />
-            </button>
-            <button
-              type="button"
-              aria-label="Turn objects right"
-              disabled={controlsDisabled}
-              onClick={() => controllerRef.current?.turnBy(0.22)}
-            >
+              <span>{fanOpen ? "Return the records" : "Open the archive"}</span>
               <ChevronRightIcon size={17} />
             </button>
+            <div className={styles.chapterCount}>
+              <strong>{JOURNEY_RECORDS.length}</strong>
+              <span>fictional records, connected</span>
+            </div>
+            <p className={styles.note}>
+              <UserIcon size={14} />
+              <span>
+                Each example keeps its reference and review history. Nothing in this illustration is
+                saved.
+              </span>
+            </p>
+          </div>
+
+          <div
+            ref={understandCopyRef}
+            className={styles.chapterCopy}
+            id="journey-understand"
+            data-active={activeChapter === 2 ? "true" : "false"}
+            aria-labelledby="journey-understand-title"
+          >
+            <p className={styles.chapterIndex}>Understand — the unfolding ledger</p>
+            <h3 id="journey-understand-title" className={styles.chapterHeading}>
+              <span>Watch the ledger</span> <span>add up.</span>
+            </h3>
+            <p className={styles.description}>
+              Open the bound ledger to see how each manually confirmed record contributes to the
+              deterministic ETB total.
+            </p>
+            <p className={styles.income}>
+              <small>ETB</small>
+              <span id="journey-income-total">{formatJourneyMoney(JOURNEY_TOTAL_MINOR)}</span>
+            </p>
+            <p className={styles.incomeCaption}>Three fictional, manually confirmed examples.</p>
+            <div
+              className={styles.recordPicks}
+              role="group"
+              aria-label="Inspect an example contribution"
+            >
+              {JOURNEY_RECORDS.map((record) => {
+                const idx = record.id as 0 | 1 | 2;
+                return (
+                  <button
+                    key={record.reference}
+                    type="button"
+                    data-record={idx}
+                    aria-pressed={selectedRecord === idx}
+                    onClick={() => handleRecordSelect(idx)}
+                  >
+                    {formatJourneyWholeEtb(record.amountMinor)}
+                  </button>
+                );
+              })}
+            </div>
+            <p className={styles.recordDetail} id="journey-record-detail" aria-live="polite">
+              {formatRecordDetail(currentRecord)}
+            </p>
           </div>
         </div>
-      </nav>
-    </div>
+
+        <nav className={styles.chapterNav} aria-label="Explore the three journey chapters">
+          <div className={styles.chapterTabs}>
+            {JOURNEY_CHAPTERS.map((chapter) => (
+              <button
+                key={chapter.id}
+                type="button"
+                data-chapter={chapter.index}
+                aria-controls={`journey-${chapter.id}`}
+                aria-pressed={activeChapter === chapter.index}
+                onClick={(event) => handleChapterClick(chapter.index, event.detail)}
+              >
+                <span className={styles.chapterTabIndex}>{chapter.numberLabel}</span>
+                {chapter.tabLabel}
+              </button>
+            ))}
+          </div>
+          <div className={styles.navRight}>
+            <span className={styles.scrollLabel}>
+              Scroll through the journey
+              <ArrowDownIcon size={14} />
+            </span>
+            <div className={styles.turnControls} role="group" aria-label="Turn the 3D objects">
+              <button
+                type="button"
+                aria-label="Turn objects left"
+                disabled={controlsDisabled}
+                onClick={() => controllerRef.current?.turnBy(-0.22)}
+              >
+                <ChevronLeftIcon size={17} />
+              </button>
+              <button
+                type="button"
+                aria-label="Turn objects right"
+                disabled={controlsDisabled}
+                onClick={() => controllerRef.current?.turnBy(0.22)}
+              >
+                <ChevronRightIcon size={17} />
+              </button>
+            </div>
+          </div>
+        </nav>
+      </div>
+    </section>
   );
 }
