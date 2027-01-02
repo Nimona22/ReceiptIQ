@@ -1,5 +1,7 @@
+"use client";
 import Link from "next/link";
 import { useState } from "react";
+import { SkeletonHandoff } from "@/components/ui/skeleton-handoff";
 import { BanknoteIcon, ReceiptTextIcon } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -47,59 +49,64 @@ export function Activity({ store, hydrated }: { store: DemoStore; hydrated: bool
           {transactions ? "Review queue" : "View all"}
         </Link>
       </div>
-      {!hydrated ? (
-        <div className="list-skeleton" aria-hidden="true">
-          {[1, 2, 3].map((id) => (
-            <span className="skeleton skeleton-row" key={id} />
-          ))}
-        </div>
-      ) : rows.length ? (
-        <table className="data-table activity-table">
-          <caption className="sr-only">
-            {transactions ? "Recorded transactions" : "Recent payment requests"}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Description</th>
-              <th scope="col">{transactions ? "Recorded" : "Created"}</th>
-              <th scope="col">Request status</th>
-              <th scope="col" className="money">
-                Amount
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td>
-                  <div className="activity-title">
-                    <Icon size={19} />
-                    <div>
-                      <strong>{row.description}</strong>
-                      <small>{row.detail}</small>
-                    </div>
-                  </div>
-                </td>
-                <td>
-                  <time dateTime={row.date}>{formatDate(row.date)}</time>
-                </td>
-                <td>{row.status ? <StatusBadge status={row.status} /> : "Unavailable"}</td>
-                <td className="money">{formatETB(row.amountMinor)}</td>
-              </tr>
+      <SkeletonHandoff
+        loading={!hydrated}
+        skeleton={
+          <div className="list-skeleton" aria-hidden="true">
+            {[1, 2, 3].map((id) => (
+              <span className="skeleton skeleton-row" key={id} />
             ))}
-          </tbody>
-        </table>
-      ) : (
-        <EmptyState
-          icon={Icon}
-          title={transactions ? "No recorded income yet" : "No payment requests yet"}
-          description={
-            transactions
-              ? "Manually confirmed payments will appear here."
-              : "Create a request to collect a customer reference."
-          }
-        />
-      )}
+          </div>
+        }
+      >
+        {rows.length ? (
+          <table className="data-table activity-table">
+            <caption className="sr-only">
+              {transactions ? "Recorded transactions" : "Recent payment requests"}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Description</th>
+                <th scope="col">{transactions ? "Recorded" : "Created"}</th>
+                <th scope="col">Request status</th>
+                <th scope="col" className="money">
+                  Amount
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td>
+                    <div className="activity-title">
+                      <Icon size={19} />
+                      <div>
+                        <strong>{row.description}</strong>
+                        <small>{row.detail}</small>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <time dateTime={row.date}>{formatDate(row.date)}</time>
+                  </td>
+                  <td>{row.status ? <StatusBadge status={row.status} /> : "Unavailable"}</td>
+                  <td className="money">{formatETB(row.amountMinor)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <EmptyState
+            icon={Icon}
+            title={transactions ? "No recorded income yet" : "No payment requests yet"}
+            description={
+              transactions
+                ? "Manually confirmed payments will appear here."
+                : "Create a request to collect a customer reference."
+            }
+          />
+        )}
+      </SkeletonHandoff>
     </section>
   );
 }
@@ -114,10 +121,12 @@ export function LiveActivity({
   requests,
   transactions,
   loading,
+  failed = false,
 }: {
   requests: ReadonlyArray<PaymentRequestDTO>;
   transactions: ReadonlyArray<TransactionDTO>;
   loading: boolean;
+  failed?: boolean;
 }) {
   const [showTransactions, setShowTransactions] = useState(false);
   const Icon = showTransactions ? BanknoteIcon : ReceiptTextIcon;
@@ -161,67 +170,78 @@ export function LiveActivity({
           {showTransactions ? "Review queue" : "View all"}
         </Link>
       </div>
-      {loading ? (
-        <div className="list-skeleton" aria-hidden="true">
-          {[1, 2, 3].map((id) => (
-            <span className="skeleton skeleton-row" key={id} />
-          ))}
-        </div>
-      ) : rows.length ? (
-        <table className="data-table activity-table">
-          <caption className="sr-only">
-            {showTransactions ? "Recorded transactions" : "Recent payment requests"}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Description</th>
-              <th scope="col">{showTransactions ? "Recorded" : "Created"}</th>
-              <th scope="col">{showTransactions ? "Source" : "Request status"}</th>
-              <th scope="col" className="money">
-                Amount
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td>
-                  <div className="activity-title">
-                    <Icon size={19} />
-                    <div>
-                      <strong>{row.description}</strong>
-                      <small>{row.detail}</small>
-                    </div>
-                  </div>
-                </td>
-                <td>
-                  <time dateTime={row.date}>{formatLocalDateTime(row.date)}</time>
-                </td>
-                <td>
-                  {row.status ? (
-                    <StatusBadge status={row.status} />
-                  ) : row.sourceBadge ? (
-                    <StatusBadge status={row.sourceBadge} />
-                  ) : (
-                    row.sourceLabel
-                  )}
-                </td>
-                <td className="money">{formatMoneyMinor(row.amountMinor, row.currency)}</td>
-              </tr>
+      <SkeletonHandoff
+        loading={loading}
+        skeleton={
+          <div className="list-skeleton" aria-hidden="true">
+            {[1, 2, 3].map((id) => (
+              <span className="skeleton skeleton-row" key={id} />
             ))}
-          </tbody>
-        </table>
-      ) : (
-        <EmptyState
-          icon={Icon}
-          title={showTransactions ? "No recorded transactions yet" : "No payment requests yet"}
-          description={
-            showTransactions
-              ? "Manually confirmed payments will appear here."
-              : "Create a request to collect a customer reference."
-          }
-        />
-      )}
+          </div>
+        }
+      >
+        {failed ? (
+          <EmptyState
+            icon={ReceiptTextIcon}
+            title="Activity unavailable"
+            description="Retry loading the workspace to see recent activity."
+          />
+        ) : rows.length ? (
+          <table className="data-table activity-table">
+            <caption className="sr-only">
+              {showTransactions ? "Recorded transactions" : "Recent payment requests"}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Description</th>
+                <th scope="col">{showTransactions ? "Recorded" : "Created"}</th>
+                <th scope="col">{showTransactions ? "Source" : "Request status"}</th>
+                <th scope="col" className="money">
+                  Amount
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td>
+                    <div className="activity-title">
+                      <Icon size={19} />
+                      <div>
+                        <strong>{row.description}</strong>
+                        <small>{row.detail}</small>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <time dateTime={row.date}>{formatLocalDateTime(row.date)}</time>
+                  </td>
+                  <td>
+                    {row.status ? (
+                      <StatusBadge status={row.status} />
+                    ) : row.sourceBadge ? (
+                      <StatusBadge status={row.sourceBadge} />
+                    ) : (
+                      row.sourceLabel
+                    )}
+                  </td>
+                  <td className="money">{formatMoneyMinor(row.amountMinor, row.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <EmptyState
+            icon={Icon}
+            title={showTransactions ? "No recorded transactions yet" : "No payment requests yet"}
+            description={
+              showTransactions
+                ? "Manually confirmed payments will appear here."
+                : "Create a request to collect a customer reference."
+            }
+          />
+        )}
+      </SkeletonHandoff>
     </section>
   );
 }

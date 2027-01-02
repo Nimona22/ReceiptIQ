@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { EyeIcon, EyeOffIcon } from "@/components/icons";
+import styles from "./password-input.module.css";
 
 type PasswordInputProps = {
   id: string;
@@ -43,12 +44,14 @@ export function PasswordInput({
       />
       <button
         type="button"
-        className="password-toggle"
+        className={`password-toggle ${styles.toggle}`}
         onClick={() => setVisible((current) => !current)}
         aria-label={visible ? "Hide password" : "Show password"}
         aria-pressed={visible}
       >
-        {visible ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
+        <span className={styles.icon} aria-hidden="true">
+          {visible ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
+        </span>
       </button>
     </div>
   );

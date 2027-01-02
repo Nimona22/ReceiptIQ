@@ -2,6 +2,8 @@
 
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { CircleAlertIcon } from "@/components/icons";
+import { HoldConfirmButton } from "./hold-confirm-button";
+import styles from "./confirm-dialog.module.css";
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -11,6 +13,7 @@ type ConfirmDialogProps = {
   cancelLabel?: string;
   tone?: "primary" | "danger";
   busy?: boolean;
+  holdToConfirm?: boolean;
   icon?: ReactNode;
   children?: ReactNode;
   onConfirm: () => void;
@@ -29,6 +32,7 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   tone = "primary",
   busy = false,
+  holdToConfirm = false,
   icon,
   children,
   onConfirm,
@@ -82,7 +86,7 @@ export function ConfirmDialog({
           {description}
         </p>
         {children}
-        <div className="dialog-actions">
+        <div className={holdToConfirm ? "dialog-actions " + styles.holdActions : "dialog-actions"}>
           <button
             type="button"
             className="button button-secondary"
@@ -92,14 +96,27 @@ export function ConfirmDialog({
           >
             {cancelLabel}
           </button>
-          <button
-            type="button"
-            className={tone === "danger" ? "button button-danger-solid" : "button button-primary"}
-            onClick={onConfirm}
-            disabled={busy}
-          >
-            {confirmLabel}
-          </button>
+          {holdToConfirm ? (
+            open ? (
+              <HoldConfirmButton
+                label={confirmLabel}
+                className={
+                  tone === "danger" ? "button button-danger-solid" : "button button-primary"
+                }
+                disabled={busy}
+                onConfirm={onConfirm}
+              />
+            ) : null
+          ) : (
+            <button
+              type="button"
+              className={tone === "danger" ? "button button-danger-solid" : "button button-primary"}
+              onClick={onConfirm}
+              disabled={busy}
+            >
+              {confirmLabel}
+            </button>
+          )}
         </div>
       </div>
     </dialog>

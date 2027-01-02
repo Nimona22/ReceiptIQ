@@ -167,11 +167,11 @@ and pay/status panels tighten padding.
   skeletons.
 - Hover affordances: 3px arrow nudge on text links, underline on rows.
 - **Public landing experiences (`src/components/landing/`)**:
-  - **Split ivory three-card 3D hero (`three-card-hero.tsx`, `three-card-scene.ts`)**:
-    normal-flow desktop split (~42% copy / ~58% 3D cards) directly on warm ivory
-    introducing Verify, Organize, and Understand with workspace CTAs (`/sign-up`,
-    `#receipt-journey`) and a secondary `<details>` payment-code disclosure
-    (`/pay/[code]`). Uses Three.js `WebGLRenderer` + `CSS3DRenderer` with
+  - **Compact three-card 3D hero (`three-card-hero.tsx`, `three-card-scene.ts`)**:
+    restored centered copy above the forest showcase frame, preserving the
+    original card materials, lighting, sizing, and Verify, Organize, Understand
+    animation. Includes workspace CTAs (`/sign-up`, `/sign-in`) and a visible
+    payment-code form (`/pay/[code]`). Uses Three.js `WebGLRenderer` + `CSS3DRenderer` with
     React-safe DOM handoff, an automatic 24-second card sequence, interruptible
     manual switching that plays the incoming card's counters at natural reading
     pace without rewinding the outgoing card, fine-pointer parallax, CSS3D

@@ -13,6 +13,7 @@ import {
   UserCheckIcon,
 } from "@/components/icons";
 import { EmptyState } from "@/components/ui/empty-state";
+import { FilterGroup } from "@/components/ui/filter-group";
 import { formatMoneyMinor, getApiErrorMessage } from "@/lib/payments/format";
 import type { LiveMerchantContext } from "@/lib/payments/server-page";
 import type { PaginatedResult, ReportsSummaryDTO } from "@/lib/payments/service";
@@ -195,23 +196,13 @@ export function LiveReportsView({ context }: { context: LiveMerchantContext }) {
           <span className="table-meta">UTC date boundaries</span>
         </div>
 
-        <div
-          className="filter-chips reports-preset-chips"
-          role="group"
-          aria-label="Quick date range presets"
-        >
-          {PRESET_OPTIONS.map((option) => (
-            <button
-              key={option.key}
-              type="button"
-              className="filter-chip"
-              aria-pressed={activePreset === option.key}
-              onClick={() => handlePreset(option.key)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <FilterGroup
+          label="Quick date range presets"
+          options={PRESET_OPTIONS}
+          value={activePreset}
+          onChange={handlePreset}
+          className="reports-preset-chips"
+        />
 
         <form
           className="ledger-secondary-filters reports-filter-form"

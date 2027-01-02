@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ProgressButton } from "@/components/ui/progress-button";
 import { AppShell } from "@/components/app-shell";
 import { Engraving } from "@/components/brand";
 import { CircleAlertIcon, ReceiptTextIcon } from "@/components/icons";
@@ -297,9 +298,15 @@ export function LiveNewRequestView({ context }: { context: LiveMerchantContext }
             <Link href="/requests" className="button button-secondary">
               Cancel
             </Link>
-            <button className="button button-primary" type="submit" disabled={submitting}>
-              {submitting ? "Creating…" : "Create request"}
-            </button>
+            <ProgressButton
+              className="button button-primary"
+              type="submit"
+              disabled={submitting}
+              pending={submitting}
+              pendingLabel="Creating…"
+            >
+              Create request
+            </ProgressButton>
           </div>
         </form>
 

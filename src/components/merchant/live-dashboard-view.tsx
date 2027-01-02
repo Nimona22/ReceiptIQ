@@ -1,7 +1,7 @@
 "use client";
-
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { SkeletonHandoff } from "@/components/ui/skeleton-handoff";
 import { LiveActivity } from "@/components/activity";
 import { AppShell } from "@/components/app-shell";
 import { Engraving } from "@/components/brand";
@@ -133,7 +133,11 @@ export function LiveDashboardView({ context }: { context: LiveMerchantContext })
       }
     >
       <p className="sr-only" role="status">
-        {loading ? "Loading workspace records…" : "Workspace records loaded."}
+        {loading
+          ? "Loading workspace records…"
+          : error
+            ? "Workspace records unavailable."
+            : "Workspace records loaded."}
       </p>
 
       {error ? (
@@ -153,11 +157,16 @@ export function LiveDashboardView({ context }: { context: LiveMerchantContext })
             <div className="income-head">
               <h2>Recorded income</h2>
             </div>
-            {loading ? (
-              <span className="skeleton skeleton-stat" />
-            ) : (
-              <strong className="income-value">{primaryIncomeText}</strong>
-            )}
+            <SkeletonHandoff
+              loading={loading}
+              skeleton={<span className="skeleton skeleton-stat" />}
+            >
+              {
+                <strong className="income-value">
+                  {error ? "Unavailable" : primaryIncomeText}
+                </strong>
+              }
+            </SkeletonHandoff>
             <p>
               {primarySummary
                 ? `Manual: ${formatMoneyMinor(primarySummary.manualIncomeMinor, primarySummary.currency)} · Provider source: ${formatMoneyMinor(primarySummary.providerIncomeMinor, primarySummary.currency)}`
@@ -184,45 +193,54 @@ export function LiveDashboardView({ context }: { context: LiveMerchantContext })
           <h2>
             <ClockIcon size={19} /> Awaiting review <span>{loading ? "…" : awaiting}</span>
           </h2>
-          {loading ? (
-            <span className="skeleton skeleton-block" />
-          ) : data && data.pendingSubmissions.length > 0 ? (
-            <ul>
-              {data.pendingSubmissions.slice(0, 4).map((submission) => {
-                const providerLabel = submission.providerName ?? "Payment provider";
-                const displayAmount =
-                  submission.submittedAmountMinor ?? submission.paymentRequest.amountMinor;
-                const displayCurrency = submission.currency ?? submission.paymentRequest.currency;
-                return (
-                  <li key={submission.id}>
-                    <Link href={`/review#submission-${submission.id}`} className="attention-row">
-                      <span className="initials" aria-hidden="true">
-                        {initialsFromLabel(providerLabel)}
-                      </span>
-                      <span>
-                        <strong>{providerLabel}</strong>
-                        <small>{submission.paymentRequest.description}</small>
-                      </span>
-                      <span>
-                        <strong>{formatMoneyMinor(displayAmount, displayCurrency)}</strong>
-                        <small>{submission.transactionReference ?? "—"}</small>
-                      </span>
-                      <span className="sr-only">
-                        Submitted {formatLocalDateTime(submission.createdAt)}
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <EmptyState
-              icon={CheckCircleIcon}
-              tone="success"
-              title="You’re all caught up"
-              description="New references will appear here."
-            />
-          )}
+          <SkeletonHandoff
+            loading={loading}
+            skeleton={<span className="skeleton skeleton-block" />}
+          >
+            {error ? (
+              <EmptyState
+                icon={CircleAlertIcon}
+                title="Review queue unavailable"
+                description="Use Retry above to load submissions again."
+              />
+            ) : data && data.pendingSubmissions.length > 0 ? (
+              <ul>
+                {data.pendingSubmissions.slice(0, 4).map((submission) => {
+                  const providerLabel = submission.providerName ?? "Payment provider";
+                  const displayAmount =
+                    submission.submittedAmountMinor ?? submission.paymentRequest.amountMinor;
+                  const displayCurrency = submission.currency ?? submission.paymentRequest.currency;
+                  return (
+                    <li key={submission.id}>
+                      <Link href={`/review#submission-${submission.id}`} className="attention-row">
+                        <span className="initials" aria-hidden="true">
+                          {initialsFromLabel(providerLabel)}
+                        </span>
+                        <span>
+                          <strong>{providerLabel}</strong>
+                          <small>{submission.paymentRequest.description}</small>
+                        </span>
+                        <span>
+                          <strong>{formatMoneyMinor(displayAmount, displayCurrency)}</strong>
+                          <small>{submission.transactionReference ?? "—"}</small>
+                        </span>
+                        <span className="sr-only">
+                          Submitted {formatLocalDateTime(submission.createdAt)}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <EmptyState
+                icon={CheckCircleIcon}
+                tone="success"
+                title="You’re all caught up"
+                description="New references will appear here."
+              />
+            )}
+          </SkeletonHandoff>
           <Link href="/review" className="text-link">
             Open review queue
           </Link>
@@ -233,6 +251,7 @@ export function LiveDashboardView({ context }: { context: LiveMerchantContext })
         requests={data?.recentRequests ?? []}
         transactions={data?.recentTransactions ?? []}
         loading={loading}
+        failed={Boolean(error)}
       />
     </AppShell>
   );

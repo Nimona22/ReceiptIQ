@@ -26,6 +26,8 @@ import {
   XIcon,
   type IconComponent,
 } from "@/components/icons";
+import { ProgressButton } from "@/components/ui/progress-button";
+import { SkeletonHandoff } from "@/components/ui/skeleton-handoff";
 import { StatusBadge } from "@/components/status-badge";
 import { MAX_AMOUNT_BIRR, type RequestStatus } from "@/lib/demo-domain";
 import {
@@ -90,7 +92,26 @@ function validateEvidenceFile(
   return { ok: true, contentType: normalizedType as AllowedEvidenceContentType };
 }
 
-function PayFrame({ children }: { children: ReactNode }) {
+function PaymentLoading() {
+  return (
+    <div className="pay-state" aria-busy="true">
+      <span className="sr-only" role="status">
+        Loading payment request…
+      </span>
+      <span className="skeleton skeleton-state-icon skeleton-center" aria-hidden="true" />
+      <span className="skeleton skeleton-line skeleton-w-35 skeleton-center" aria-hidden="true" />
+      <span className="skeleton skeleton-heading" aria-hidden="true" />
+      <span className="skeleton skeleton-line skeleton-center" aria-hidden="true" />
+      <span
+        className="skeleton skeleton-line skeleton-line-short skeleton-center"
+        aria-hidden="true"
+      />
+      <span className="skeleton skeleton-total" aria-hidden="true" />
+    </div>
+  );
+}
+
+function PayFrame({ children, loading = false }: { children: ReactNode; loading?: boolean }) {
   return (
     <div className="pay-page">
       <a className="skip-link" href="#pay-main">
@@ -106,7 +127,13 @@ function PayFrame({ children }: { children: ReactNode }) {
         </span>
       </header>
       <main id="pay-main" className="pay-main" tabIndex={-1}>
-        {children}
+        <SkeletonHandoff
+          loading={loading}
+          skeleton={<PaymentLoading />}
+          label="Loading payment request…"
+        >
+          {children}
+        </SkeletonHandoff>
       </main>
     </div>
   );
@@ -226,29 +253,7 @@ export function LivePaymentView({ code }: { code: string }) {
     };
   }, [code]);
 
-  if (loading) {
-    return (
-      <PayFrame>
-        <div className="pay-state" aria-busy="true">
-          <span className="sr-only" role="status">
-            Loading payment request…
-          </span>
-          <span className="skeleton skeleton-state-icon skeleton-center" aria-hidden="true" />
-          <span
-            className="skeleton skeleton-line skeleton-w-35 skeleton-center"
-            aria-hidden="true"
-          />
-          <span className="skeleton skeleton-heading" aria-hidden="true" />
-          <span className="skeleton skeleton-line skeleton-center" aria-hidden="true" />
-          <span
-            className="skeleton skeleton-line skeleton-line-short skeleton-center"
-            aria-hidden="true"
-          />
-          <span className="skeleton skeleton-total" aria-hidden="true" />
-        </div>
-      </PayFrame>
-    );
-  }
+  if (loading) return <PayFrame loading>{null}</PayFrame>;
 
   if (loadError || !request) {
     const isRateLimited = loadError?.status === 429;
@@ -807,13 +812,16 @@ export function LivePaymentView({ code }: { code: string }) {
                 ) : null}
               </div>
 
-              <button
+              <ProgressButton
                 type="submit"
                 className="button button-primary button-full"
                 disabled={submitting}
+                pending={submitting}
+                pendingLabel={buttonLabel}
+                stageLabels={["Uploading evidence…", "Submitting…"]}
               >
-                {buttonLabel}
-              </button>
+                Submit payment reference
+              </ProgressButton>
             </form>
 
             <p className="pay-footnote">

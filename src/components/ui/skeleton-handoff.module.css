@@ -1,0 +1,35 @@
+.handoff {
+  position: relative;
+  min-width: 0;
+}
+.outgoing {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  animation: leave var(--motion) forwards;
+}
+.resolved {
+  animation: resolve var(--motion);
+}
+@keyframes leave {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes resolve {
+  from {
+    opacity: 0.65;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .outgoing {
+    display: none;
+  }
+  .resolved {
+    animation: none;
+  }
+}

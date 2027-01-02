@@ -2,8 +2,11 @@
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
-import { BanknoteIcon, CircleAlertIcon, PlusIcon, SearchIcon, XIcon } from "@/components/icons";
+import { BanknoteIcon, CircleAlertIcon, PlusIcon, XIcon } from "@/components/icons";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ProgressButton } from "@/components/ui/progress-button";
+import { ExpandableSearch } from "@/components/ui/expandable-search";
+import { FilterGroup } from "@/components/ui/filter-group";
 import { Toast } from "@/components/ui/toast";
 import {
   formatLocalDateTime,
@@ -394,9 +397,15 @@ export function LiveTransactionsView({ context }: { context: LiveMerchantContext
             </div>
 
             <div className="form-actions">
-              <button type="submit" className="button button-forest" disabled={submitting}>
-                {submitting ? "Saving…" : "Save transaction"}
-              </button>
+              <ProgressButton
+                type="submit"
+                className="button button-forest"
+                disabled={submitting}
+                pending={submitting}
+                pendingLabel="Saving…"
+              >
+                Save transaction
+              </ProgressButton>
               <button
                 type="button"
                 className="button button-secondary"
@@ -475,53 +484,29 @@ export function LiveTransactionsView({ context }: { context: LiveMerchantContext
         </div>
 
         <div className="ledger-toolbar">
-          <div className="filter-chips" role="group" aria-label="Filter transactions by type">
-            {TYPE_OPTIONS.map((option) => (
-              <button
-                key={option.key}
-                type="button"
-                className="filter-chip"
-                aria-pressed={typeFilter === option.key}
-                onClick={() => {
-                  setTypeFilter(option.key);
-                  setPage(1);
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <FilterGroup
+            label="Filter transactions by type"
+            options={TYPE_OPTIONS}
+            value={typeFilter}
+            onChange={(key) => {
+              setTypeFilter(key);
+              setPage(1);
+            }}
+          />
 
           <form className="ledger-search-form" onSubmit={handleSearchSubmit}>
-            <div className="search-field">
-              <SearchIcon size={17} aria-hidden="true" />
-              <label className="sr-only" htmlFor="tx-search">
-                Search descriptions
-              </label>
-              <input
-                id="tx-search"
-                type="search"
-                className="text-input search-input"
-                placeholder="Search description…"
-                value={searchInput}
-                onChange={(event) => setSearchInput(event.target.value)}
-                autoComplete="off"
-              />
-              {searchInput ? (
-                <button
-                  type="button"
-                  className="search-clear"
-                  aria-label="Clear search"
-                  onClick={() => {
-                    setSearchInput("");
-                    setAppliedQuery("");
-                    setPage(1);
-                  }}
-                >
-                  <XIcon size={15} />
-                </button>
-              ) : null}
-            </div>
+            <ExpandableSearch
+              id="tx-search"
+              label="Search descriptions"
+              placeholder="Search description…"
+              value={searchInput}
+              onChange={setSearchInput}
+              onClear={() => {
+                setSearchInput("");
+                setAppliedQuery("");
+                setPage(1);
+              }}
+            />
             <button type="submit" className="button button-secondary button-sm">
               Search
             </button>

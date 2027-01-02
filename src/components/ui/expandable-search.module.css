@@ -1,0 +1,45 @@
+.search {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 340px;
+  min-height: var(--target);
+}
+.search .field {
+  max-width: none;
+  width: 100%;
+}
+.trigger {
+  display: none;
+}
+@media (min-width: 769px) and (hover: hover) and (pointer: fine) {
+  .trigger {
+    display: inline-flex;
+    position: absolute;
+    inset: 0 auto 0 0;
+  }
+  .field {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      clip-path var(--motion),
+      opacity var(--motion);
+  }
+  .search[data-expanded="true"] .field {
+    clip-path: inset(0);
+    opacity: 1;
+    visibility: visible;
+  }
+  .search[data-expanded="true"] .trigger {
+    visibility: hidden;
+  }
+  .search[data-instant="true"] .field {
+    transition: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .search .field {
+    transition: none;
+  }
+}

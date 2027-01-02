@@ -1,7 +1,7 @@
 "use client";
-
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SkeletonHandoff } from "@/components/ui/skeleton-handoff";
 import { focusLinkedReview } from "./focus-linked-review";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -18,6 +18,7 @@ import {
 } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FilterGroup } from "@/components/ui/filter-group";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Toast } from "@/components/ui/toast";
 import { formatLocalDateTime, formatMoneyMinor, getApiErrorMessage } from "@/lib/payments/format";
@@ -347,22 +348,15 @@ export function LiveReviewView({ context }: { context: LiveMerchantContext }) {
           {loading ? "Loading review queue…" : `${pendingTotal} awaiting review`}
         </p>
 
-        <div className="filter-chips" role="group" aria-label="Filter submissions by status">
-          {FILTER_OPTIONS.map((option) => (
-            <button
-              key={option.key}
-              type="button"
-              className="filter-chip"
-              aria-pressed={filter === option.key}
-              onClick={() => setFilter(option.key)}
-            >
-              <span>{option.label}</span>
-              {!loading ? (
-                <span className="filter-chip-count">{filterCounts[option.key]}</span>
-              ) : null}
-            </button>
-          ))}
-        </div>
+        <FilterGroup
+          label="Filter submissions by status"
+          options={FILTER_OPTIONS.map((option) => ({
+            ...option,
+            count: loading ? undefined : filterCounts[option.key],
+          }))}
+          value={filter}
+          onChange={setFilter}
+        />
       </div>
 
       {loadError ? (
@@ -396,298 +390,126 @@ export function LiveReviewView({ context }: { context: LiveMerchantContext }) {
             Pending submissions
           </h2>
 
-          {loading ? (
-            <div className="review-grid" aria-hidden="true">
-              <ReviewCardSkeleton />
-              <ReviewCardSkeleton />
-            </div>
-          ) : pending.length ? (
-            <div className="review-grid">
-              {pending.map((submission) => {
-                const submittedMinor = submission.submittedAmountMinor;
-                const submittedCurrency = submission.currency ?? submission.paymentRequest.currency;
-                const amountMatches =
-                  submittedMinor !== null &&
-                  submittedMinor === submission.paymentRequest.amountMinor &&
-                  submittedCurrency === submission.paymentRequest.currency;
-                const message = messages[submission.id];
-                const hasEvidence = Boolean(submission.evidenceObjectPath);
-                const isLoadingEvidence = loadingEvidenceId === submission.id;
-                const titleId = `review-title-${submission.id}`;
-                const matchNoteId = `match-note-${submission.id}`;
-                const reasonId = `reason-${submission.id}`;
-                const reasonHintId = `reason-hint-${submission.id}`;
-                const reasonErrorId = `reason-error-${submission.id}`;
-
-                return (
-                  <article
-                    ref={focusLinkedReview}
-                    tabIndex={-1}
-                    className="panel review-card"
-                    id={`submission-${submission.id}`}
-                    key={submission.id}
-                    aria-labelledby={titleId}
-                  >
-                    <div className="review-card-top">
-                      <div className="review-card-heading">
-                        <h2 id={titleId}>{submission.paymentRequest.description}</h2>
-                      </div>
-                      <StatusBadge status={submission.status} />
-                    </div>
-
-                    <div className="review-details">
-                      <div className="review-amount-strip">
-                        <div className="review-amount-block">
-                          <small>Submitted amount</small>
-                          <strong className="review-amount-value">
-                            {submittedMinor !== null
-                              ? formatMoneyMinor(submittedMinor, submittedCurrency)
-                              : "—"}
-                          </strong>
-                        </div>
-                        <div className="review-amount-block">
-                          <small>Requested amount</small>
-                          <span className="review-amount-expected">
-                            {formatMoneyMinor(
-                              submission.paymentRequest.amountMinor,
-                              submission.paymentRequest.currency,
-                            )}
-                          </span>
-                        </div>
-                      </div>
-
-                      <dl className="detail-grid">
-                        <div>
-                          <dt>Provider</dt>
-                          <dd>{submission.providerName ?? "—"}</dd>
-                        </div>
-                        <div>
-                          <dt>Submitted</dt>
-                          <dd>
-                            <time dateTime={submission.createdAt}>
-                              {formatLocalDateTime(submission.createdAt)}
-                            </time>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Transaction reference</dt>
-                          <dd>
-                            {submission.transactionReference ? (
-                              <span className="reference-row">
-                                <span className="reference-value">
-                                  {submission.transactionReference}
-                                </span>
-                                <button
-                                  type="button"
-                                  className="icon-button-sm"
-                                  aria-label={`Copy transaction reference ${submission.transactionReference}`}
-                                  onClick={() => copyReference(submission.transactionReference!)}
-                                >
-                                  <CopyIcon size={14} />
-                                </button>
-                              </span>
-                            ) : (
-                              "—"
-                            )}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Public code</dt>
-                          <dd className="reference-value">
-                            {submission.paymentRequest.publicCode}
-                          </dd>
-                        </div>
-                      </dl>
-
-                      {hasEvidence ? (
-                        <div className="evidence-action-row">
-                          <span className="evidence-attached-label">
-                            <ReceiptTextIcon size={15} aria-hidden="true" />
-                            <span>Receipt evidence attached (not proof of settlement)</span>
-                          </span>
-                          <button
-                            type="button"
-                            className="button button-secondary button-sm"
-                            disabled={loadingEvidenceId !== null}
-                            onClick={() => void handleViewEvidence(submission.id)}
-                          >
-                            <ExternalLinkIcon size={14} aria-hidden="true" />
-                            {isLoadingEvidence ? "Opening…" : "View evidence"}
-                          </button>
-                        </div>
-                      ) : null}
-
-                      <div
-                        className={amountMatches ? "match-note good" : "match-note warning"}
-                        id={matchNoteId}
-                        role="note"
-                      >
-                        {amountMatches ? (
-                          <CheckCircleIcon size={16} aria-hidden="true" />
-                        ) : (
-                          <TriangleAlertIcon size={16} aria-hidden="true" />
-                        )}
-                        <span>
-                          {amountMatches
-                            ? "Submitted amount and currency match the request."
-                            : `Amount or currency mismatch: this request is for ${formatMoneyMinor(submission.paymentRequest.amountMinor, submission.paymentRequest.currency)}. Do not confirm until resolved.`}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="review-decision">
-                      <div className="field review-reason-field">
-                        <label className="field-label" htmlFor={reasonId}>
-                          Rejection reason
-                          <span className="field-optional">Required only to reject</span>
-                        </label>
-                        <input
-                          ref={(element) => {
-                            reasonRefs.current[submission.id] = element;
-                          }}
-                          id={reasonId}
-                          className="text-input"
-                          value={reasons[submission.id] ?? ""}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            setReasons((current) => ({ ...current, [submission.id]: value }));
-                            removeMessage(submission.id);
-                          }}
-                          placeholder="e.g. No matching credit received"
-                          maxLength={300}
-                          autoComplete="off"
-                          aria-invalid={message ? true : undefined}
-                          aria-describedby={
-                            message ? `${reasonHintId} ${reasonErrorId}` : reasonHintId
-                          }
-                        />
-                        <p className="field-hint" id={reasonHintId}>
-                          The reason is recorded in the audit trail when you reject a submission.
-                        </p>
-                        {message ? (
-                          <p className="field-error" id={reasonErrorId} role="alert">
-                            <CircleAlertIcon size={15} aria-hidden="true" />
-                            <span>{message}</span>
-                          </p>
-                        ) : null}
-                      </div>
-
-                      <div className="review-actions">
-                        <button
-                          type="button"
-                          className="button button-danger"
-                          disabled={submitting}
-                          onClick={() => requestReject(submission)}
-                        >
-                          <XCircleIcon size={16} />
-                          Reject
-                        </button>
-                        <button
-                          type="button"
-                          className="button button-forest"
-                          disabled={!amountMatches || submitting}
-                          aria-describedby={matchNoteId}
-                          onClick={() => setPendingAction({ type: "confirm", submission })}
-                        >
-                          <UserCheckIcon size={16} />
-                          Manually confirm
-                        </button>
-                      </div>
-
-                      <p className="review-disclaimer">
-                        <ShieldCheckIcon size={15} aria-hidden="true" />
-                        <span>
-                          Manual confirmation records human review only. Only a trusted payment
-                          provider can mark a payment verified.
-                        </span>
-                      </p>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          ) : filter === "pending_review" ? (
-            <div className="panel">
+          <SkeletonHandoff
+            loading={loading}
+            skeleton={
+              <div className="review-grid" aria-hidden="true">
+                <ReviewCardSkeleton />
+                <ReviewCardSkeleton />
+              </div>
+            }
+          >
+            {loadError ? (
               <EmptyState
-                icon={CheckCircleIcon}
-                tone="success"
-                title="No pending submissions"
-                description="New customer submissions will appear here for manual review."
-                action={
-                  <Link href="/requests" className="button button-secondary">
-                    View payment requests
-                  </Link>
-                }
+                icon={CircleAlertIcon}
+                title="Review queue unavailable"
+                description="Use Retry above to load submissions again."
               />
-            </div>
-          ) : null}
-        </section>
-      ) : null}
+            ) : pending.length ? (
+              <div className="review-grid">
+                {pending.map((submission) => {
+                  const submittedMinor = submission.submittedAmountMinor;
+                  const submittedCurrency =
+                    submission.currency ?? submission.paymentRequest.currency;
+                  const amountMatches =
+                    submittedMinor !== null &&
+                    submittedMinor === submission.paymentRequest.amountMinor &&
+                    submittedCurrency === submission.paymentRequest.currency;
+                  const message = messages[submission.id];
+                  const hasEvidence = Boolean(submission.evidenceObjectPath);
+                  const isLoadingEvidence = loadingEvidenceId === submission.id;
+                  const titleId = `review-title-${submission.id}`;
+                  const matchNoteId = `match-note-${submission.id}`;
+                  const reasonId = `reason-${submission.id}`;
+                  const reasonHintId = `reason-hint-${submission.id}`;
+                  const reasonErrorId = `reason-error-${submission.id}`;
 
-      {!loading && showReviewedSection ? (
-        <section className="panel reviewed-panel" aria-labelledby="reviewed-heading">
-          <div className="panel-heading">
-            <div>
-              <h2 id="reviewed-heading">{reviewedHeadingText}</h2>
-              <p>
-                {filteredReviewed.length} {filteredReviewed.length === 1 ? "record" : "records"}.
-                Manual confirmation is distinct from provider verification.
-              </p>
-            </div>
-          </div>
-          {filteredReviewed.length ? (
-            <div className="table-wrap">
-              <table className="data-table responsive-table">
-                <caption className="sr-only">Previously reviewed submissions</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Request</th>
-                    <th scope="col">Provider</th>
-                    <th scope="col">Reference</th>
-                    <th scope="col" className="money">
-                      Amount
-                    </th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Review note</th>
-                    <th scope="col">Evidence</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredReviewed.map((submission) => {
-                    const hasEvidence = Boolean(submission.evidenceObjectPath);
-                    const isLoadingEvidence = loadingEvidenceId === submission.id;
-                    return (
-                      <tr key={submission.id}>
-                        <td className="cell-primary" data-label="Request">
-                          <strong>{submission.paymentRequest.description}</strong>
-                          <small>
-                            Reviewed{" "}
-                            <time dateTime={submission.reviewedAt ?? submission.createdAt}>
-                              {formatLocalDateTime(submission.reviewedAt ?? submission.createdAt)}
-                            </time>
-                          </small>
-                        </td>
-                        <td data-label="Provider">{submission.providerName ?? "—"}</td>
-                        <td data-label="Reference">
-                          <span className="reference-value">
-                            {submission.transactionReference ?? "—"}
-                          </span>
-                        </td>
-                        <td className="money" data-label="Amount">
-                          {formatMoneyMinor(
-                            submission.submittedAmountMinor ??
-                              submission.paymentRequest.amountMinor,
-                            submission.currency ?? submission.paymentRequest.currency,
-                          )}
-                        </td>
-                        <td data-label="Status">
-                          <StatusBadge status={submission.status} />
-                        </td>
-                        <td className="review-reason-cell" data-label="Review note">
-                          {submission.reviewReason || "—"}
-                        </td>
-                        <td data-label="Evidence">
-                          {hasEvidence ? (
+                  return (
+                    <article
+                      ref={focusLinkedReview}
+                      tabIndex={-1}
+                      className="panel review-card"
+                      id={`submission-${submission.id}`}
+                      key={submission.id}
+                      aria-labelledby={titleId}
+                    >
+                      <div className="review-card-top">
+                        <div className="review-card-heading">
+                          <h2 id={titleId}>{submission.paymentRequest.description}</h2>
+                        </div>
+                        <StatusBadge status={submission.status} />
+                      </div>
+
+                      <div className="review-details">
+                        <div className="review-amount-strip">
+                          <div className="review-amount-block">
+                            <small>Submitted amount</small>
+                            <strong className="review-amount-value">
+                              {submittedMinor !== null
+                                ? formatMoneyMinor(submittedMinor, submittedCurrency)
+                                : "—"}
+                            </strong>
+                          </div>
+                          <div className="review-amount-block">
+                            <small>Requested amount</small>
+                            <span className="review-amount-expected">
+                              {formatMoneyMinor(
+                                submission.paymentRequest.amountMinor,
+                                submission.paymentRequest.currency,
+                              )}
+                            </span>
+                          </div>
+                        </div>
+
+                        <dl className="detail-grid">
+                          <div>
+                            <dt>Provider</dt>
+                            <dd>{submission.providerName ?? "—"}</dd>
+                          </div>
+                          <div>
+                            <dt>Submitted</dt>
+                            <dd>
+                              <time dateTime={submission.createdAt}>
+                                {formatLocalDateTime(submission.createdAt)}
+                              </time>
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Transaction reference</dt>
+                            <dd>
+                              {submission.transactionReference ? (
+                                <span className="reference-row">
+                                  <span className="reference-value">
+                                    {submission.transactionReference}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="icon-button-sm"
+                                    aria-label={`Copy transaction reference ${submission.transactionReference}`}
+                                    onClick={() => copyReference(submission.transactionReference!)}
+                                  >
+                                    <CopyIcon size={14} />
+                                  </button>
+                                </span>
+                              ) : (
+                                "—"
+                              )}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Public code</dt>
+                            <dd className="reference-value">
+                              {submission.paymentRequest.publicCode}
+                            </dd>
+                          </div>
+                        </dl>
+
+                        {hasEvidence ? (
+                          <div className="evidence-action-row">
+                            <span className="evidence-attached-label">
+                              <ReceiptTextIcon size={15} aria-hidden="true" />
+                              <span>Receipt evidence attached (not proof of settlement)</span>
+                            </span>
                             <button
                               type="button"
                               className="button button-secondary button-sm"
@@ -697,23 +519,219 @@ export function LiveReviewView({ context }: { context: LiveMerchantContext }) {
                               <ExternalLinkIcon size={14} aria-hidden="true" />
                               {isLoadingEvidence ? "Opening…" : "View evidence"}
                             </button>
+                          </div>
+                        ) : null}
+
+                        <div
+                          className={amountMatches ? "match-note good" : "match-note warning"}
+                          id={matchNoteId}
+                          role="note"
+                        >
+                          {amountMatches ? (
+                            <CheckCircleIcon size={16} aria-hidden="true" />
                           ) : (
-                            "—"
+                            <TriangleAlertIcon size={16} aria-hidden="true" />
                           )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          <span>
+                            {amountMatches
+                              ? "Submitted amount and currency match the request."
+                              : `Amount or currency mismatch: this request is for ${formatMoneyMinor(submission.paymentRequest.amountMinor, submission.paymentRequest.currency)}. Do not confirm until resolved.`}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="review-decision">
+                        <div className="field review-reason-field">
+                          <label className="field-label" htmlFor={reasonId}>
+                            Rejection reason
+                            <span className="field-optional">Required only to reject</span>
+                          </label>
+                          <input
+                            ref={(element) => {
+                              reasonRefs.current[submission.id] = element;
+                            }}
+                            id={reasonId}
+                            className="text-input"
+                            value={reasons[submission.id] ?? ""}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setReasons((current) => ({ ...current, [submission.id]: value }));
+                              removeMessage(submission.id);
+                            }}
+                            placeholder="e.g. No matching credit received"
+                            maxLength={300}
+                            autoComplete="off"
+                            aria-invalid={message ? true : undefined}
+                            aria-describedby={
+                              message ? `${reasonHintId} ${reasonErrorId}` : reasonHintId
+                            }
+                          />
+                          <p className="field-hint" id={reasonHintId}>
+                            The reason is recorded in the audit trail when you reject a submission.
+                          </p>
+                          {message ? (
+                            <p className="field-error" id={reasonErrorId} role="alert">
+                              <CircleAlertIcon size={15} aria-hidden="true" />
+                              <span>{message}</span>
+                            </p>
+                          ) : null}
+                        </div>
+
+                        <div className="review-actions">
+                          <button
+                            type="button"
+                            className="button button-danger"
+                            disabled={submitting}
+                            onClick={() => requestReject(submission)}
+                          >
+                            <XCircleIcon size={16} />
+                            Reject
+                          </button>
+                          <button
+                            type="button"
+                            className="button button-forest"
+                            disabled={!amountMatches || submitting}
+                            aria-describedby={matchNoteId}
+                            onClick={() => setPendingAction({ type: "confirm", submission })}
+                          >
+                            <UserCheckIcon size={16} />
+                            Manually confirm
+                          </button>
+                        </div>
+
+                        <p className="review-disclaimer">
+                          <ShieldCheckIcon size={15} aria-hidden="true" />
+                          <span>
+                            Manual confirmation records human review only. Only a trusted payment
+                            provider can mark a payment verified.
+                          </span>
+                        </p>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : filter === "pending_review" ? (
+              <div className="panel">
+                <EmptyState
+                  icon={CheckCircleIcon}
+                  tone="success"
+                  title="No pending submissions"
+                  description="New customer submissions will appear here for manual review."
+                  action={
+                    <Link href="/requests" className="button button-secondary">
+                      View payment requests
+                    </Link>
+                  }
+                />
+              </div>
+            ) : null}
+          </SkeletonHandoff>
+        </section>
+      ) : null}
+
+      {showReviewedSection ? (
+        <section className="panel reviewed-panel" aria-labelledby="reviewed-heading">
+          <SkeletonHandoff
+            loading={loading}
+            skeleton={<ReviewCardSkeleton />}
+            label="Loading reviewed submissions…"
+          >
+            <div className="panel-heading">
+              <div>
+                <h2 id="reviewed-heading">{reviewedHeadingText}</h2>
+                <p>
+                  {filteredReviewed.length} {filteredReviewed.length === 1 ? "record" : "records"}.
+                  Manual confirmation is distinct from provider verification.
+                </p>
+              </div>
             </div>
-          ) : (
-            <EmptyState
-              icon={ClockIcon}
-              title="No matching submissions"
-              description="No reviewed submissions match the selected status filter yet."
-            />
-          )}
+            {loadError ? (
+              <EmptyState
+                icon={CircleAlertIcon}
+                title="Review history unavailable"
+                description="Use Retry above to load reviewed submissions again."
+              />
+            ) : filteredReviewed.length ? (
+              <div className="table-wrap">
+                <table className="data-table responsive-table">
+                  <caption className="sr-only">Previously reviewed submissions</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Request</th>
+                      <th scope="col">Provider</th>
+                      <th scope="col">Reference</th>
+                      <th scope="col" className="money">
+                        Amount
+                      </th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Review note</th>
+                      <th scope="col">Evidence</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredReviewed.map((submission) => {
+                      const hasEvidence = Boolean(submission.evidenceObjectPath);
+                      const isLoadingEvidence = loadingEvidenceId === submission.id;
+                      return (
+                        <tr key={submission.id}>
+                          <td className="cell-primary" data-label="Request">
+                            <strong>{submission.paymentRequest.description}</strong>
+                            <small>
+                              Reviewed{" "}
+                              <time dateTime={submission.reviewedAt ?? submission.createdAt}>
+                                {formatLocalDateTime(submission.reviewedAt ?? submission.createdAt)}
+                              </time>
+                            </small>
+                          </td>
+                          <td data-label="Provider">{submission.providerName ?? "—"}</td>
+                          <td data-label="Reference">
+                            <span className="reference-value">
+                              {submission.transactionReference ?? "—"}
+                            </span>
+                          </td>
+                          <td className="money" data-label="Amount">
+                            {formatMoneyMinor(
+                              submission.submittedAmountMinor ??
+                                submission.paymentRequest.amountMinor,
+                              submission.currency ?? submission.paymentRequest.currency,
+                            )}
+                          </td>
+                          <td data-label="Status">
+                            <StatusBadge status={submission.status} />
+                          </td>
+                          <td className="review-reason-cell" data-label="Review note">
+                            {submission.reviewReason || "—"}
+                          </td>
+                          <td data-label="Evidence">
+                            {hasEvidence ? (
+                              <button
+                                type="button"
+                                className="button button-secondary button-sm"
+                                disabled={loadingEvidenceId !== null}
+                                onClick={() => void handleViewEvidence(submission.id)}
+                              >
+                                <ExternalLinkIcon size={14} aria-hidden="true" />
+                                {isLoadingEvidence ? "Opening…" : "View evidence"}
+                              </button>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <EmptyState
+                icon={ClockIcon}
+                title="No matching submissions"
+                description="No reviewed submissions match the selected status filter yet."
+              />
+            )}
+          </SkeletonHandoff>
         </section>
       ) : null}
 

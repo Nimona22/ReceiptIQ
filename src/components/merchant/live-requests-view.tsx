@@ -1,7 +1,7 @@
 "use client";
-
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { SkeletonHandoff } from "@/components/ui/skeleton-handoff";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -13,11 +13,12 @@ import {
   InfoIcon,
   PlusIcon,
   SearchIcon,
-  XIcon,
 } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Toast } from "@/components/ui/toast";
+import { FilterGroup } from "@/components/ui/filter-group";
+import { ExpandableSearch } from "@/components/ui/expandable-search";
 import {
   formatLocalDateTime,
   formatMoneyMinor,
@@ -246,166 +247,148 @@ function LiveRequestsContent({ context }: { context: LiveMerchantContext }) {
         </div>
 
         <div className="requests-toolbar">
-          <div className="search-field">
-            <SearchIcon size={17} aria-hidden="true" />
-            <label className="sr-only" htmlFor="request-search">
-              Search current page by description or code
-            </label>
-            <input
-              id="request-search"
-              type="search"
-              className="text-input search-input"
-              placeholder="Search this page…"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              autoComplete="off"
-            />
-            {query ? (
-              <button
-                type="button"
-                className="search-clear"
-                aria-label="Clear search"
-                onClick={() => setQuery("")}
-              >
-                <XIcon size={15} />
-              </button>
-            ) : null}
-          </div>
-          <div className="filter-chips" role="group" aria-label="Filter requests by status">
-            {filterOptions.map((option) => (
-              <button
-                key={option.key}
-                type="button"
-                className="filter-chip"
-                aria-pressed={statusFilter === option.key}
-                onClick={() => handleFilterChange(option.key)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <ExpandableSearch
+            id="request-search"
+            label="Search current page by description or code"
+            placeholder="Search this page…"
+            value={query}
+            onChange={setQuery}
+            onClear={() => setQuery("")}
+          />
+          <FilterGroup
+            label="Filter requests by status"
+            options={filterOptions}
+            value={statusFilter}
+            onChange={handleFilterChange}
+          />
         </div>
 
-        {loading ? (
-          <RequestsSkeleton showHeading={false} />
-        ) : visibleItems.length === 0 ? (
-          statusFilter === "all" && !normalizedQuery && (result?.total ?? 0) === 0 ? (
+        <SkeletonHandoff loading={loading} skeleton={<RequestsSkeleton showHeading={false} />}>
+          {error ? (
             <EmptyState
-              icon={PlusIcon}
-              title="No requests yet"
-              description="Create your first payment request to get a shareable link for your customer."
-              action={
-                <Link href="/requests/new" className="button button-primary">
-                  <PlusIcon size={17} />
-                  Create payment request
-                </Link>
-              }
+              icon={CircleAlertIcon}
+              title="Requests unavailable"
+              description="Use Retry above to load your requests again."
             />
+          ) : visibleItems.length === 0 ? (
+            statusFilter === "all" && !normalizedQuery && (result?.total ?? 0) === 0 ? (
+              <EmptyState
+                icon={PlusIcon}
+                title="No requests yet"
+                description="Create your first payment request to get a shareable link for your customer."
+                action={
+                  <Link href="/requests/new" className="button button-primary">
+                    <PlusIcon size={17} />
+                    Create payment request
+                  </Link>
+                }
+              />
+            ) : (
+              <EmptyState
+                icon={SearchIcon}
+                tone="neutral"
+                title="No matching requests"
+                description="Try a different search term or status filter."
+                action={
+                  <button type="button" className="button button-secondary" onClick={clearFilters}>
+                    Clear filters
+                  </button>
+                }
+              />
+            )
           ) : (
-            <EmptyState
-              icon={SearchIcon}
-              tone="neutral"
-              title="No matching requests"
-              description="Try a different search term or status filter."
-              action={
-                <button type="button" className="button button-secondary" onClick={clearFilters}>
-                  Clear filters
-                </button>
-              }
-            />
-          )
-        ) : (
-          <>
-            <div className="table-wrap">
-              <table className="data-table responsive-table">
-                <caption className="sr-only">Payment requests in your merchant workspace</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Description</th>
-                    <th scope="col">Created</th>
-                    <th scope="col" className="money">
-                      Amount
-                    </th>
-                    <th scope="col">Expires</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Share link</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleItems.map((request) => {
-                    const effectiveStatus = getEffectiveStatus(request.status, request.expiresAt);
-                    const wasCopied = copiedCode === request.publicCode;
-                    return (
-                      <tr key={request.id}>
-                        <td className="cell-primary" data-label="Request">
-                          <strong>{request.description}</strong>
-                          <small>
-                            Code: <span className="reference-value">{request.publicCode}</span>
-                          </small>
-                        </td>
-                        <td data-label="Created">
-                          <time dateTime={request.createdAt}>
-                            {formatLocalDateTime(request.createdAt)}
-                          </time>
-                        </td>
-                        <td className="money" data-label="Amount">
-                          {formatMoneyMinor(request.amountMinor, request.currency)}
-                        </td>
-                        <td data-label="Expires">
-                          {request.expiresAt ? (
-                            <time dateTime={request.expiresAt}>
-                              {formatLocalDateTime(request.expiresAt)}
+            <>
+              <div className="table-wrap">
+                <table className="data-table responsive-table">
+                  <caption className="sr-only">Payment requests in your merchant workspace</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Description</th>
+                      <th scope="col">Created</th>
+                      <th scope="col" className="money">
+                        Amount
+                      </th>
+                      <th scope="col">Expires</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Share link</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleItems.map((request) => {
+                      const effectiveStatus = getEffectiveStatus(request.status, request.expiresAt);
+                      const wasCopied = copiedCode === request.publicCode;
+                      return (
+                        <tr key={request.id}>
+                          <td className="cell-primary" data-label="Request">
+                            <strong>{request.description}</strong>
+                            <small>
+                              Code: <span className="reference-value">{request.publicCode}</span>
+                            </small>
+                          </td>
+                          <td data-label="Created">
+                            <time dateTime={request.createdAt}>
+                              {formatLocalDateTime(request.createdAt)}
                             </time>
-                          ) : (
-                            "No expiry"
-                          )}
-                        </td>
-                        <td data-label="Status">
-                          <StatusBadge status={effectiveStatus} />
-                        </td>
-                        <td className="cell-actions" data-label="Share link">
-                          <button
-                            type="button"
-                            className="button button-secondary button-sm"
-                            onClick={() => copyLink(request.publicCode, request.description)}
-                            aria-label={`Copy link for ${request.description}`}
-                          >
-                            {wasCopied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
-                            {wasCopied ? "Copied" : "Copy link"}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {result && result.totalPages > 1 ? (
-              <div className="pagination-bar">
-                <button
-                  type="button"
-                  className="button button-secondary button-sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((current) => Math.max(1, current - 1))}
-                >
-                  Previous
-                </button>
-                <span className="table-meta">
-                  Page {result.page} of {result.totalPages}
-                </span>
-                <button
-                  type="button"
-                  className="button button-secondary button-sm"
-                  disabled={page >= result.totalPages}
-                  onClick={() => setPage((current) => current + 1)}
-                >
-                  Next
-                </button>
+                          </td>
+                          <td className="money" data-label="Amount">
+                            {formatMoneyMinor(request.amountMinor, request.currency)}
+                          </td>
+                          <td data-label="Expires">
+                            {request.expiresAt ? (
+                              <time dateTime={request.expiresAt}>
+                                {formatLocalDateTime(request.expiresAt)}
+                              </time>
+                            ) : (
+                              "No expiry"
+                            )}
+                          </td>
+                          <td data-label="Status">
+                            <StatusBadge status={effectiveStatus} />
+                          </td>
+                          <td className="cell-actions" data-label="Share link">
+                            <button
+                              type="button"
+                              className="button button-secondary button-sm"
+                              onClick={() => copyLink(request.publicCode, request.description)}
+                              aria-label={`Copy link for ${request.description}`}
+                            >
+                              {wasCopied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
+                              {wasCopied ? "Copied" : "Copy link"}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-            ) : null}
-          </>
-        )}
+
+              {result && result.totalPages > 1 ? (
+                <div className="pagination-bar">
+                  <button
+                    type="button"
+                    className="button button-secondary button-sm"
+                    disabled={page <= 1}
+                    onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  >
+                    Previous
+                  </button>
+                  <span className="table-meta">
+                    Page {result.page} of {result.totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="button button-secondary button-sm"
+                    disabled={page >= result.totalPages}
+                    onClick={() => setPage((current) => current + 1)}
+                  >
+                    Next
+                  </button>
+                </div>
+              ) : null}
+            </>
+          )}
+        </SkeletonHandoff>
       </section>
 
       <p className="helper-note helper-note-inline">

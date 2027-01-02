@@ -18,6 +18,7 @@ import {
   type IconComponent,
 } from "@/components/icons";
 import { EmptyState } from "@/components/ui/empty-state";
+import { FilterGroup } from "@/components/ui/filter-group";
 import { Toast } from "@/components/ui/toast";
 import {
   formatLocalDateTime,
@@ -884,22 +885,15 @@ export function LiveReceiptsView({ context }: { context: LiveMerchantContext }) 
         </div>
 
         <div className="panel-filter-row">
-          <div className="filter-chips" role="group" aria-label="Filter receipts by status">
-            {FILTER_OPTIONS.map((option) => (
-              <button
-                key={option.key}
-                type="button"
-                className="filter-chip"
-                aria-pressed={statusFilter === option.key}
-                onClick={() => {
-                  setStatusFilter(option.key);
-                  setPage(1);
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <FilterGroup
+            label="Filter receipts by status"
+            options={FILTER_OPTIONS}
+            value={statusFilter}
+            onChange={(key) => {
+              setStatusFilter(key);
+              setPage(1);
+            }}
+          />
         </div>
 
         {loading ? (

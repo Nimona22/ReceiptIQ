@@ -16,6 +16,7 @@ import {
   XCircleIcon,
   type IconComponent,
 } from "@/components/icons";
+import { SkeletonHandoff } from "@/components/ui/skeleton-handoff";
 import { StatusBadge } from "@/components/status-badge";
 import {
   MAX_AMOUNT_BIRR,
@@ -35,7 +36,26 @@ const PAY_FIELD_LABELS: Record<PayFieldKey, string> = {
   amount: "Amount paid",
 };
 
-function PayFrame({ children }: { children: ReactNode }) {
+function PaymentLoading() {
+  return (
+    <div className="pay-state" aria-busy="true">
+      <span className="sr-only" role="status">
+        Loading payment request…
+      </span>
+      <span className="skeleton skeleton-state-icon skeleton-center" aria-hidden="true" />
+      <span className="skeleton skeleton-line skeleton-w-35 skeleton-center" aria-hidden="true" />
+      <span className="skeleton skeleton-heading" aria-hidden="true" />
+      <span className="skeleton skeleton-line skeleton-center" aria-hidden="true" />
+      <span
+        className="skeleton skeleton-line skeleton-line-short skeleton-center"
+        aria-hidden="true"
+      />
+      <span className="skeleton skeleton-total" aria-hidden="true" />
+    </div>
+  );
+}
+
+function PayFrame({ children, loading = false }: { children: ReactNode; loading?: boolean }) {
   return (
     <div className="pay-page">
       <a className="skip-link" href="#pay-main">
@@ -51,7 +71,13 @@ function PayFrame({ children }: { children: ReactNode }) {
         </span>
       </header>
       <main id="pay-main" className="pay-main" tabIndex={-1}>
-        {children}
+        <SkeletonHandoff
+          loading={loading}
+          skeleton={<PaymentLoading />}
+          label="Loading payment request…"
+        >
+          {children}
+        </SkeletonHandoff>
       </main>
     </div>
   );
@@ -141,29 +167,7 @@ export function DemoPaymentView({ code }: { code: string }) {
     amount: amountRef,
   };
 
-  if (!hydrated) {
-    return (
-      <PayFrame>
-        <div className="pay-state" aria-busy="true">
-          <span className="sr-only" role="status">
-            Loading payment request…
-          </span>
-          <span className="skeleton skeleton-state-icon skeleton-center" aria-hidden="true" />
-          <span
-            className="skeleton skeleton-line skeleton-w-35 skeleton-center"
-            aria-hidden="true"
-          />
-          <span className="skeleton skeleton-heading" aria-hidden="true" />
-          <span className="skeleton skeleton-line skeleton-center" aria-hidden="true" />
-          <span
-            className="skeleton skeleton-line skeleton-line-short skeleton-center"
-            aria-hidden="true"
-          />
-          <span className="skeleton skeleton-total" aria-hidden="true" />
-        </div>
-      </PayFrame>
-    );
-  }
+  if (!hydrated) return <PayFrame loading>{null}</PayFrame>;
 
   if (!request) {
     return (

@@ -1,0 +1,33 @@
+.confirmation {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+}
+.button {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+.fill {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 24%);
+  transform: scaleX(0);
+  transform-origin: left;
+  pointer-events: none;
+}
+.label {
+  position: relative;
+}
+.hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--caption);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fill {
+    visibility: hidden;
+  }
+}

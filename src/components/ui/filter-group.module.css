@@ -1,0 +1,40 @@
+.group.group {
+  position: relative;
+  isolation: isolate;
+}
+.group .option,
+.group .option[aria-pressed="true"],
+.group .option:hover {
+  position: relative;
+  background: transparent;
+  color: var(--forest);
+  font-weight: 600;
+}
+.group .option:focus-visible {
+  z-index: 2;
+}
+.group .option[aria-pressed="true"]:focus-visible {
+  /* Keep the focus outline above the clipped layer without overprinting its label. */
+  color: transparent;
+}
+.group .active {
+  position: absolute;
+  inset: -1px;
+  width: auto;
+  margin: 0;
+  border-color: transparent;
+  background: var(--forest);
+  color: var(--inverse);
+  pointer-events: none;
+  clip-path: inset(50%);
+  transition: clip-path var(--motion);
+}
+.active .copy {
+  color: var(--inverse);
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .group .active {
+    transition: none;
+  }
+}

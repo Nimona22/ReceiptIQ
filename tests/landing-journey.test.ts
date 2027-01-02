@@ -161,11 +161,10 @@ describe("ReceiptIQ combined landing page (ThreeCardHero + contained Journey)", 
     assert.match(journeyUi, /<h2\b/);
     assert.match(journeyUi, /<h3\b/);
 
-    // Hero uses a split ivory composition with Start workspace + Explore the journey CTAs,
-    // a secondary <details> payment-code disclosure, and no Pause/Resume UI.
+    // Restored hero keeps its Sign in / Start workspace CTAs and payment-code form,
+    // with no Pause/Resume UI.
     assert.match(heroUi, /href="\/sign-up"/);
-    assert.match(heroUi, /href="#receipt-journey"/);
-    assert.match(heroUi, /<details[\s\S]*Have a payment code\?/);
+    assert.match(heroUi, /href="\/sign-in"/);
     assert.match(heroUi, /\/pay\/\$\{encodeURIComponent/);
     assert.doesNotMatch(heroUi, /Pause|Resume/i);
     assert.doesNotMatch(journeyUi, /Pause|Resume/i);

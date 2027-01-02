@@ -1,7 +1,7 @@
 "use client";
-
 import Link from "next/link";
 import { Suspense, useState } from "react";
+import { SkeletonHandoff } from "@/components/ui/skeleton-handoff";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -12,11 +12,12 @@ import {
   InfoIcon,
   PlusIcon,
   SearchIcon,
-  XIcon,
 } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Toast } from "@/components/ui/toast";
+import { FilterGroup } from "@/components/ui/filter-group";
+import { ExpandableSearch } from "@/components/ui/expandable-search";
 import {
   countAwaitingReview,
   formatDate,
@@ -222,128 +223,106 @@ function DemoRequestsContent() {
 
         {hydrated && store.requests.length > 0 ? (
           <div className="requests-toolbar">
-            <div className="search-field">
-              <SearchIcon size={17} aria-hidden="true" />
-              <label className="sr-only" htmlFor="request-search">
-                Search by description, code or customer
-              </label>
-              <input
-                id="request-search"
-                type="search"
-                className="text-input search-input"
-                placeholder="Search requests…"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                autoComplete="off"
-              />
-              {query ? (
-                <button
-                  type="button"
-                  className="search-clear"
-                  aria-label="Clear search"
-                  onClick={() => setQuery("")}
-                >
-                  <XIcon size={15} />
-                </button>
-              ) : null}
-            </div>
-            <div className="filter-chips" role="group" aria-label="Filter requests by status">
-              {filterOptions.map((option) => (
-                <button
-                  key={option.key}
-                  type="button"
-                  className="filter-chip"
-                  aria-pressed={statusFilter === option.key}
-                  onClick={() => setStatusFilter(option.key)}
-                >
-                  {option.label}
-                  <span className="filter-chip-count">{filterCounts[option.key]}</span>
-                </button>
-              ))}
-            </div>
+            <ExpandableSearch
+              id="request-search"
+              label="Search by description, code or customer"
+              placeholder="Search requests…"
+              value={query}
+              onChange={setQuery}
+              onClear={() => setQuery("")}
+            />
+            <FilterGroup
+              label="Filter requests by status"
+              options={filterOptions.map((option) => ({
+                ...option,
+                count: filterCounts[option.key],
+              }))}
+              value={statusFilter}
+              onChange={setStatusFilter}
+            />
           </div>
         ) : null}
 
-        {!hydrated ? (
-          <RequestsSkeleton showHeading={false} />
-        ) : store.requests.length === 0 ? (
-          <EmptyState
-            icon={PlusIcon}
-            title="No requests yet"
-            description="Create your first payment request to get a shareable link for your customer."
-            action={
-              <Link href="/requests/new" className="button button-primary">
-                <PlusIcon size={17} />
-                Create payment request
-              </Link>
-            }
-          />
-        ) : filtered.length === 0 ? (
-          <EmptyState
-            icon={SearchIcon}
-            tone="neutral"
-            title="No matching requests"
-            description="Try a different search term or status filter."
-            action={
-              <button type="button" className="button button-secondary" onClick={clearFilters}>
-                Clear filters
-              </button>
-            }
-          />
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table responsive-table">
-              <caption className="sr-only">Payment requests stored in this browser demo</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Description</th>
-                  <th scope="col">Created</th>
-                  <th scope="col" className="money">
-                    Amount
-                  </th>
-                  <th scope="col">Submissions</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Share link</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((request) => {
-                  const effectiveStatus = getEffectiveRequestStatus(request);
-                  const wasCopied = copiedCode === request.publicCode;
-                  return (
-                    <tr key={request.id}>
-                      <td className="cell-primary" data-label="Request">
-                        <strong>{request.description}</strong>
-                        <small>
-                          Code: <span className="reference-value">{request.publicCode}</span>
-                        </small>
-                      </td>
-                      <td data-label="Created">{formatDate(request.createdAt)}</td>
-                      <td className="money" data-label="Amount">
-                        {formatETB(request.amountMinor)}
-                      </td>
-                      <td data-label="Submissions">{request.submissions.length}</td>
-                      <td data-label="Status">
-                        <StatusBadge status={effectiveStatus} />
-                      </td>
-                      <td className="cell-actions" data-label="Share link">
-                        <button
-                          type="button"
-                          className="button button-secondary button-sm"
-                          onClick={() => copyLink(request.publicCode, request.description)}
-                          aria-label={`Copy link for ${request.description}`}
-                        >
-                          {wasCopied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
-                          {wasCopied ? "Copied" : "Copy link"}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <SkeletonHandoff loading={!hydrated} skeleton={<RequestsSkeleton showHeading={false} />}>
+          {store.requests.length === 0 ? (
+            <EmptyState
+              icon={PlusIcon}
+              title="No requests yet"
+              description="Create your first payment request to get a shareable link for your customer."
+              action={
+                <Link href="/requests/new" className="button button-primary">
+                  <PlusIcon size={17} />
+                  Create payment request
+                </Link>
+              }
+            />
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              icon={SearchIcon}
+              tone="neutral"
+              title="No matching requests"
+              description="Try a different search term or status filter."
+              action={
+                <button type="button" className="button button-secondary" onClick={clearFilters}>
+                  Clear filters
+                </button>
+              }
+            />
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table responsive-table">
+                <caption className="sr-only">Payment requests stored in this browser demo</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Description</th>
+                    <th scope="col">Created</th>
+                    <th scope="col" className="money">
+                      Amount
+                    </th>
+                    <th scope="col">Submissions</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Share link</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((request) => {
+                    const effectiveStatus = getEffectiveRequestStatus(request);
+                    const wasCopied = copiedCode === request.publicCode;
+                    return (
+                      <tr key={request.id}>
+                        <td className="cell-primary" data-label="Request">
+                          <strong>{request.description}</strong>
+                          <small>
+                            Code: <span className="reference-value">{request.publicCode}</span>
+                          </small>
+                        </td>
+                        <td data-label="Created">{formatDate(request.createdAt)}</td>
+                        <td className="money" data-label="Amount">
+                          {formatETB(request.amountMinor)}
+                        </td>
+                        <td data-label="Submissions">{request.submissions.length}</td>
+                        <td data-label="Status">
+                          <StatusBadge status={effectiveStatus} />
+                        </td>
+                        <td className="cell-actions" data-label="Share link">
+                          <button
+                            type="button"
+                            className="button button-secondary button-sm"
+                            onClick={() => copyLink(request.publicCode, request.description)}
+                            aria-label={`Copy link for ${request.description}`}
+                          >
+                            {wasCopied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
+                            {wasCopied ? "Copied" : "Copy link"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SkeletonHandoff>
       </section>
 
       <p className="helper-note helper-note-inline">

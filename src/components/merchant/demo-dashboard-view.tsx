@@ -1,7 +1,7 @@
 "use client";
-
 import Link from "next/link";
 import { useState } from "react";
+import { SkeletonHandoff } from "@/components/ui/skeleton-handoff";
 import { Engraving } from "@/components/brand";
 import { Activity } from "@/components/activity";
 import { AppShell } from "@/components/app-shell";
@@ -87,11 +87,12 @@ export function DemoDashboardView() {
             <div className="income-head">
               <h2>Recorded income</h2>
             </div>
-            {hydrated ? (
-              <strong className="income-value">{formatETB(income)}</strong>
-            ) : (
-              <span className="skeleton skeleton-stat" />
-            )}
+            <SkeletonHandoff
+              loading={!hydrated}
+              skeleton={<span className="skeleton skeleton-stat" />}
+            >
+              {<strong className="income-value">{formatETB(income)}</strong>}
+            </SkeletonHandoff>
             <p>From manually confirmed payments only</p>
           </div>
           <div className="income-footer">
@@ -107,37 +108,40 @@ export function DemoDashboardView() {
           <h2>
             <ClockIcon size={19} /> Awaiting review <span>{hydrated ? awaiting : "…"}</span>
           </h2>
-          {!hydrated ? (
-            <span className="skeleton skeleton-block" />
-          ) : pending.length ? (
-            <ul>
-              {pending.slice(0, 4).map(({ request, submission }) => (
-                <li key={submission.id}>
-                  <Link href={`/review#submission-${submission.id}`} className="attention-row">
-                    <span className="initials" aria-hidden="true">
-                      {initialsFromLabel(submission.customerName)}
-                    </span>
-                    <span>
-                      <strong>{submission.customerName}</strong>
-                      <small>{request.description}</small>
-                    </span>
-                    <span>
-                      <strong>{formatETB(submission.amountMinor)}</strong>
-                      <small>{submission.provider}</small>
-                    </span>
-                    <span className="sr-only">Submitted {formatDate(submission.createdAt)}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <EmptyState
-              icon={CheckCircleIcon}
-              tone="success"
-              title="You’re all caught up"
-              description="New references will appear here."
-            />
-          )}
+          <SkeletonHandoff
+            loading={!hydrated}
+            skeleton={<span className="skeleton skeleton-block" />}
+          >
+            {pending.length ? (
+              <ul>
+                {pending.slice(0, 4).map(({ request, submission }) => (
+                  <li key={submission.id}>
+                    <Link href={`/review#submission-${submission.id}`} className="attention-row">
+                      <span className="initials" aria-hidden="true">
+                        {initialsFromLabel(submission.customerName)}
+                      </span>
+                      <span>
+                        <strong>{submission.customerName}</strong>
+                        <small>{request.description}</small>
+                      </span>
+                      <span>
+                        <strong>{formatETB(submission.amountMinor)}</strong>
+                        <small>{submission.provider}</small>
+                      </span>
+                      <span className="sr-only">Submitted {formatDate(submission.createdAt)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState
+                icon={CheckCircleIcon}
+                tone="success"
+                title="You’re all caught up"
+                description="New references will appear here."
+              />
+            )}
+          </SkeletonHandoff>
           <Link href="/review" className="text-link">
             Open review queue
           </Link>
@@ -162,6 +166,7 @@ export function DemoDashboardView() {
         title="Reset demo data?"
         description="This restores the sample payment requests and clears anything you created or reviewed in this browser."
         confirmLabel="Reset demo data"
+        holdToConfirm
         tone="danger"
         icon={<RotateCcwIcon size={21} />}
         onConfirm={handleReset}
